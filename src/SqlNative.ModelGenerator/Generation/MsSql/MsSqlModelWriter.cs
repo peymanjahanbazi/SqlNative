@@ -288,15 +288,27 @@ internal sealed class MsSqlModelWriter : IModelWriter
             builder.AppendLine("        }");
             builder.AppendLine();
             builder.AppendLine("        var keys = new List<string>();");
-            builder.AppendLine("        var parameters = new Dictionary<string, object?>();");
-            builder.AppendLine("        var index = 1;");
+            if (!IsInlinableSingleKey(primaryKeys))
+            {
+                builder.AppendLine("        var parameters = new Dictionary<string, object?>();");
+                builder.AppendLine("        var index = 1;");
+            }
             builder.AppendLine("        foreach (var item in rows)");
             builder.AppendLine("        {");
             if (primaryKeys.Count == 1)
             {
-                builder.AppendLine("            var p = \"@p\" + index++;");
-                builder.AppendLine($"            parameters[p] = item.{primaryKeys[0].RowName};");
-                builder.AppendLine("            keys.Add(p);");
+                if (IsInlinableSingleKey(primaryKeys))
+                {
+                    // The key type cannot carry user supplied text, so the value is rendered
+                    // as a literal instead of being sent as a parameter.
+                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}")});");
+                }
+                else
+                {
+                    builder.AppendLine("            var p = \"@p\" + index++;");
+                    builder.AppendLine($"            parameters[p] = item.{primaryKeys[0].RowName};");
+                    builder.AppendLine("            keys.Add(p);");
+                }
             }
             else
             {
@@ -325,7 +337,10 @@ internal sealed class MsSqlModelWriter : IModelWriter
             {
                 builder.AppendLine("            .Append($\"WHERE \" + string.Join(\" OR \", keys))");
             }
-            builder.AppendLine("            .AddParameters(parameters)");
+            if (!IsInlinableSingleKey(primaryKeys))
+            {
+                builder.AppendLine("            .AddParameters(parameters)");
+            }
             builder.AppendLine("            ).ExecuteNonQueryAsync(ct);");
         }
         else
@@ -335,6 +350,14 @@ internal sealed class MsSqlModelWriter : IModelWriter
 
         builder.AppendLine("    }");
     }
+
+    /// <summary>
+    /// True when the table has a single primary key column whose type can be rendered as a
+    /// SQL literal, so the key values can be inlined in the statement instead of being sent
+    /// as parameters.
+    /// </summary>
+    private static bool IsInlinableSingleKey(IReadOnlyList<ColumnModel> primaryKeys)
+        => primaryKeys.Count == 1 && SafeKeyLiteral.IsSafe(primaryKeys[0].ClrType);
 
     private static void WriteInsert(
         StringBuilder builder,

@@ -351,6 +351,39 @@ if (parametersPerStatement <= 0) parametersPerStatement = 60_000;
 var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
 ```
 
+**The delete key is inlined when its type is safe.** `DeleteAsync(List<row>)` builds the `WHERE {e.Id} IN (…)` list from the primary key of every row. When the key is a single column of a type whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan` — the value is rendered as a literal and sent as part of the statement, so the delete needs no parameters at all:
+
+```csharp
+// A table with an int primary key: the keys are inlined.
+var keys = new List<string>();
+foreach (var item in rows)
+{
+    keys.Add(SqlLiteral.ToLiteral(item.Id));
+}
+```
+
+```sql
+DELETE FROM Orders
+WHERE Id IN (1, 2, 3)
+```
+
+Every other key type — a string in particular, which can carry a SQL injection payload — is still sent as a parameter, exactly as before:
+
+```csharp
+// A table with a varchar primary key: the keys are parameters.
+var keys = new List<string>();
+var parameters = new Dictionary<string, object?>();
+var index = 1;
+foreach (var item in rows)
+{
+    var p = "@p" + index++;
+    parameters[p] = item.Code;
+    keys.Add(p);
+}
+```
+
+A composite primary key is always parameterised, because each key column takes part in its own condition.
+
 The generated code is verbose by design. There is no reflection and no runtime expression parser in the hot path — every `GetOrdinal`, every type conversion and every parameter name is written out, so the JIT has nothing to work out.
 
 ---

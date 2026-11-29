@@ -310,6 +310,23 @@ Only strings, dates, GUIDs, arrays and `DBNull` actually reach the database as p
 
 The `@` prefix is optional — `@deptid` and `deptid` both bind to `@deptid`.
 
+### Inlining values as literals
+
+`SqlLiteral` renders a value as a SQL literal instead of sending it as a parameter. It only accepts the types whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan` — and throws an `ArgumentException` for anything else, a string in particular.
+
+```csharp
+SqlLiteral.ToLiteral(42);                          // 42
+SqlLiteral.ToLiteral(1.5m);                        // 1.5
+SqlLiteral.ToLiteral(true);                        // 1
+SqlLiteral.ToLiteral(Guid.Empty);                  // '00000000-0000-0000-0000-000000000000'
+SqlLiteral.ToLiteral(new DateTime(2026, 11, 29));  // '2026-11-29 00:00:00.0000000'
+
+SqlLiteral.IsSafe("text");  // false
+SqlLiteral.IsSafe(42);      // true
+```
+
+Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. The generator uses this to inline a primary key whose type is safe, and falls back to a parameter for every other type.
+
 ---
 
 ## Mapping results

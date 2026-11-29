@@ -260,6 +260,11 @@ public class Query
         foreach (var param in this.Parameters)
         {
             var name = param.Key.StartsWith("@", StringComparison.Ordinal) ? param.Key : "@" + param.Key;
+            if (param.Value is DbParameter existingParam)
+            {
+                command.Parameters.Add(existingParam);
+                continue;
+            }
             /*if (param.Value == null)
             {
                 sql = sql.Replace(name, "NULL");
