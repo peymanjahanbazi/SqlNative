@@ -293,7 +293,7 @@ internal sealed class OracleModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is rendered
                     // as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}")});");
+                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}", primaryKeys[0].ClrType, DatabaseEngine.Oracle)});");
                 }
                 else
                 {
@@ -414,9 +414,10 @@ internal sealed class OracleModelWriter : IModelWriter
                     var c = columnsWithoutPk[i];
                     ColumnValueWriter.WriteValue(
                         builder, "            ", $"p{i}", ":p", $"item.{c.RowName}",
+                        c.ClrType,
                         SafeKeyLiteral.IsNullable(c.RowType),
                         SafeKeyLiteral.IsSafe(c.ClrType),
-                        "parameters", "values", "index++", true);
+                        "parameters", "values", "index++", DatabaseEngine.Oracle, true);
                 }
                 builder.AppendLine();
                 builder.AppendLine($"            await Context.BuildQuery<{className}>((q, e) => q");
@@ -467,9 +468,10 @@ internal sealed class OracleModelWriter : IModelWriter
                     {
                         ColumnValueWriter.WriteValue(
                             builder, "                ", $"p{pIndex}", ":p", $"item.{pk.RowName}",
+                            pk.ClrType,
                             SafeKeyLiteral.IsNullable(pk.RowType),
                             SafeKeyLiteral.IsSafe(pk.ClrType),
-                            "parameters", "placeholders", "index++", true);
+                            "parameters", "placeholders", "index++", DatabaseEngine.Oracle, true);
                         pIndex++;
                     }
 
@@ -481,9 +483,10 @@ internal sealed class OracleModelWriter : IModelWriter
                     var c = columnsWithoutPk[i];
                     ColumnValueWriter.WriteValue(
                         builder, "            ", $"p{pIndex}", ":p", $"item.{c.RowName}",
+                        c.ClrType,
                         SafeKeyLiteral.IsNullable(c.RowType),
                         SafeKeyLiteral.IsSafe(c.ClrType),
-                        "parameters", "placeholders", "index++", true);
+                        "parameters", "placeholders", "index++", DatabaseEngine.Oracle, true);
                     pIndex++;
                 }
 
@@ -521,7 +524,7 @@ internal sealed class OracleModelWriter : IModelWriter
                         {
                             // The key type cannot carry user supplied text, so the value is
                             // written into the condition as a literal.
-                            builder.AppendLine($"                reloadParts.Add(SqlLiteral.ToLiteral(item.{key.RowName}));");
+                            builder.AppendLine($"                reloadParts.Add({SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.Oracle)});");
                         }
                         else
                         {
@@ -542,7 +545,7 @@ internal sealed class OracleModelWriter : IModelWriter
                             {
                                 // The key type cannot carry user supplied text, so the value is
                                 // written into the condition as a literal.
-                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + SqlLiteral.ToLiteral(item.{key.RowName}));");
+                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + {SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.Oracle)});");
                             }
                             else
                             {
@@ -705,7 +708,8 @@ internal sealed class OracleModelWriter : IModelWriter
             sourceColumns.Select(c => c.RowName).ToArray(),
             sourceColumns.Select(c => c.RowType).ToArray(),
             sourceColumns.Select(c => c.ClrType).ToArray(),
-            ":p");
+            ":p",
+            DatabaseEngine.Oracle);
         builder.AppendLine();
         builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();

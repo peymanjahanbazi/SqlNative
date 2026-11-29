@@ -22,11 +22,13 @@ internal static class ColumnValueWriter
     /// <param name="parameterName">The name of the parameter variable, e.g. <c>p2</c>.</param>
     /// <param name="parameterPrefix">The prefix of the parameter name, e.g. <c>@p</c> or <c>:p</c>.</param>
     /// <param name="valueExpression">The expression that reads the value, e.g. <c>item.Rating</c>.</param>
+    /// <param name="clrType">The CLR type of the column the expression reads.</param>
     /// <param name="isNullable">True when the column can hold null.</param>
     /// <param name="isSafe">True when the value can be rendered as a literal.</param>
     /// <param name="parametersVariable">The name of the dictionary the parameters are added to.</param>
     /// <param name="placeholdersVariable">The name of the list the placeholder is added to.</param>
     /// <param name="indexExpression">The expression that yields the next parameter index, e.g. <c>index++</c>.</param>
+    /// <param name="engine">The database engine the statement is written for.</param>
     /// <param name="useLiteralWhenNotNull">True when a non-null value of a safe column is written as a literal instead of a parameter.</param>
     public static void WriteValue(
         StringBuilder builder,
@@ -34,11 +36,13 @@ internal static class ColumnValueWriter
         string parameterName,
         string parameterPrefix,
         string valueExpression,
+        string clrType,
         bool isNullable,
         bool isSafe,
         string parametersVariable,
         string placeholdersVariable,
         string indexExpression,
+        DatabaseEngine engine,
         bool useLiteralWhenNotNull)
     {
         // A null value is written as the NULL literal, so it never travels as a parameter.
@@ -50,12 +54,12 @@ internal static class ColumnValueWriter
             builder.AppendLine($"{indent}}}");
             builder.AppendLine($"{indent}else");
             builder.AppendLine($"{indent}{{");
-            WriteNonNullValue(builder, indent + "    ", parameterName, parameterPrefix, valueExpression, isSafe, parametersVariable, placeholdersVariable, indexExpression, useLiteralWhenNotNull);
+            WriteNonNullValue(builder, indent + "    ", parameterName, parameterPrefix, valueExpression, clrType, isSafe, parametersVariable, placeholdersVariable, indexExpression, engine, useLiteralWhenNotNull);
             builder.AppendLine($"{indent}}}");
             return;
         }
 
-        WriteNonNullValue(builder, indent, parameterName, parameterPrefix, valueExpression, isSafe, parametersVariable, placeholdersVariable, indexExpression, useLiteralWhenNotNull);
+        WriteNonNullValue(builder, indent, parameterName, parameterPrefix, valueExpression, clrType, isSafe, parametersVariable, placeholdersVariable, indexExpression, engine, useLiteralWhenNotNull);
     }
 
     private static void WriteNonNullValue(
@@ -64,15 +68,17 @@ internal static class ColumnValueWriter
         string parameterName,
         string parameterPrefix,
         string valueExpression,
+        string clrType,
         bool isSafe,
         string parametersVariable,
         string placeholdersVariable,
         string indexExpression,
+        DatabaseEngine engine,
         bool useLiteralWhenNotNull)
     {
         if (isSafe && useLiteralWhenNotNull)
         {
-            builder.AppendLine($"{indent}{placeholdersVariable}.Add(SqlLiteral.ToLiteral({valueExpression}));");
+            builder.AppendLine($"{indent}{placeholdersVariable}.Add({SafeKeyLiteral.ToLiteralExpression(valueExpression, clrType, engine)});");
             return;
         }
 

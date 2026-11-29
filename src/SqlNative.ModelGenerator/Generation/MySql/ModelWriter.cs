@@ -287,7 +287,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is rendered
                     // as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}")});");
+                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}", primaryKeys[0].ClrType, DatabaseEngine.MySql)});");
                 }
                 else
                 {
@@ -412,9 +412,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                 builder.AppendLine("                {");
                 ColumnValueWriter.WriteValue(
                     builder, "                    ", "p0", "@p", $"item.{pkColumn.RowName}",
+                    pkColumn.ClrType,
                     SafeKeyLiteral.IsNullable(pkColumn.RowType),
                     SafeKeyLiteral.IsSafe(pkColumn.ClrType),
-                    "insertParameters", "values", "insertIndex++", true);
+                    "insertParameters", "values", "insertIndex++", DatabaseEngine.MySql, true);
                 builder.AppendLine("                }");
                 builder.AppendLine();
                 for (var i = 0; i < columnsWithoutPk.Length; i++)
@@ -422,9 +423,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                     var c = columnsWithoutPk[i];
                     ColumnValueWriter.WriteValue(
                         builder, "                ", $"p{i + 1}", "@p", $"item.{c.RowName}",
+                        c.ClrType,
                         SafeKeyLiteral.IsNullable(c.RowType),
                         SafeKeyLiteral.IsSafe(c.ClrType),
-                        "insertParameters", "values", "insertIndex++", true);
+                        "insertParameters", "values", "insertIndex++", DatabaseEngine.MySql, true);
                 }
                 builder.AppendLine();
                 builder.AppendLine($"                await Context.BuildQuery<{className}>((q, e) => q");
@@ -440,7 +442,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is written
                     // into the predicate as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"                var loaded = await SelectAsync(t => $\"{{t.{pkStructure}}} = {{(skipPrimaryKey ? \"LAST_INSERT_ID()\" : SqlLiteral.ToLiteral(item.{pkColumn.RowName}))}}\", null, ct).ConfigureAwait(false);");
+                    builder.AppendLine($"                var loaded = await SelectAsync(t => $\"{{t.{pkStructure}}} = {{(skipPrimaryKey ? \"LAST_INSERT_ID()\" : {SafeKeyLiteral.ToLiteralExpression($"item.{pkColumn.RowName}", pkColumn.ClrType, DatabaseEngine.MySql)})}}\", null, ct).ConfigureAwait(false);");
                 }
                 else
                 {
@@ -469,9 +471,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                 builder.AppendLine("            {");
                 ColumnValueWriter.WriteValue(
                     builder, "                ", "p0", "@p", $"item.{pkColumn.RowName}",
+                    pkColumn.ClrType,
                     SafeKeyLiteral.IsNullable(pkColumn.RowType),
                     SafeKeyLiteral.IsSafe(pkColumn.ClrType),
-                    "parameters", "placeholders", "index++", true);
+                    "parameters", "placeholders", "index++", DatabaseEngine.MySql, true);
                 builder.AppendLine("            }");
                 builder.AppendLine();
                 for (var i = 0; i < columnsWithoutPk.Length; i++)
@@ -479,9 +482,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                     var c = columnsWithoutPk[i];
                     ColumnValueWriter.WriteValue(
                         builder, "            ", $"p{i + 1}", "@p", $"item.{c.RowName}",
+                        c.ClrType,
                         SafeKeyLiteral.IsNullable(c.RowType),
                         SafeKeyLiteral.IsSafe(c.ClrType),
-                        "parameters", "placeholders", "index++", true);
+                        "parameters", "placeholders", "index++", DatabaseEngine.MySql, true);
                 }
                 builder.AppendLine();
                 builder.AppendLine("            tuples.Add(\"(\" + string.Join(\", \", placeholders) + \")\");");
@@ -515,9 +519,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                     {
                         ColumnValueWriter.WriteValue(
                             builder, "                ", $"p{pIndex}", "@p", $"item.{pk.RowName}",
+                            pk.ClrType,
                             SafeKeyLiteral.IsNullable(pk.RowType),
                             SafeKeyLiteral.IsSafe(pk.ClrType),
-                            "parameters", "placeholders", "index++", true);
+                            "parameters", "placeholders", "index++", DatabaseEngine.MySql, true);
                         pIndex++;
                     }
 
@@ -529,9 +534,10 @@ internal sealed class MySqlModelWriter : IModelWriter
                     var c = columnsWithoutPk[i];
                     ColumnValueWriter.WriteValue(
                         builder, "            ", $"p{pIndex}", "@p", $"item.{c.RowName}",
+                        c.ClrType,
                         SafeKeyLiteral.IsNullable(c.RowType),
                         SafeKeyLiteral.IsSafe(c.ClrType),
-                        "parameters", "placeholders", "index++", true);
+                        "parameters", "placeholders", "index++", DatabaseEngine.MySql, true);
                     pIndex++;
                 }
 
@@ -569,7 +575,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                         {
                             // The key type cannot carry user supplied text, so the value is
                             // written into the condition as a literal.
-                            builder.AppendLine($"                reloadParts.Add(SqlLiteral.ToLiteral(item.{key.RowName}));");
+                            builder.AppendLine($"                reloadParts.Add({SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
                         }
                         else
                         {
@@ -590,7 +596,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                             {
                                 // The key type cannot carry user supplied text, so the value is
                                 // written into the condition as a literal.
-                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + SqlLiteral.ToLiteral(item.{key.RowName}));");
+                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + {SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
                             }
                             else
                             {
@@ -705,7 +711,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is
                     // written into the condition as a literal.
-                    builder.AppendLine($"                reloadParts.Add(SqlLiteral.ToLiteral(item.{key.RowName}));");
+                    builder.AppendLine($"                reloadParts.Add({SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
                 }
                 else
                 {
@@ -726,7 +732,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                     {
                         // The key type cannot carry user supplied text, so the value is
                         // written into the condition as a literal.
-                        builder.AppendLine($"                conditions.Add({keyText} + \" = \" + SqlLiteral.ToLiteral(item.{key.RowName}));");
+                        builder.AppendLine($"                conditions.Add({keyText} + \" = \" + {SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
                     }
                     else
                     {
@@ -857,6 +863,7 @@ internal sealed class MySqlModelWriter : IModelWriter
             sourceColumns.Select(c => c.RowType).ToArray(),
             sourceColumns.Select(c => c.ClrType).ToArray(),
             "@p",
+            DatabaseEngine.MySql,
             "tuples");
         builder.AppendLine();
         builder.AppendLine("        var valuesClause = string.Join(\" UNION ALL \", tuples);");

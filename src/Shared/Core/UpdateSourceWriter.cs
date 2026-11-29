@@ -25,6 +25,7 @@ internal static class UpdateSourceWriter
     /// <param name="rowTypes">The types of the row properties, in order.</param>
     /// <param name="clrTypes">The CLR types of the columns, in order.</param>
     /// <param name="parameterPrefix">The prefix of the parameter name, e.g. <c>@p</c> or <c>:p</c>.</param>
+    /// <param name="engine">The database engine the statement is written for.</param>
     /// <param name="listVariable">The name of the list the selects are added to, e.g. <c>selects</c>.</param>
     public static void WriteRowLoop(
         StringBuilder builder,
@@ -33,6 +34,7 @@ internal static class UpdateSourceWriter
         IReadOnlyList<string> rowTypes,
         IReadOnlyList<string> clrTypes,
         string parameterPrefix,
+        DatabaseEngine engine,
         string listVariable = "selects")
     {
         builder.AppendLine("        for (var i = 0; i < rows.Count; i++)");
@@ -56,12 +58,12 @@ internal static class UpdateSourceWriter
                 builder.AppendLine("            }");
                 builder.AppendLine("            else");
                 builder.AppendLine("            {");
-                WriteNonNullValue(builder, "                ", parameterName, parameterPrefix, valueExpression, isSafe);
+                WriteNonNullValue(builder, "                ", parameterName, parameterPrefix, valueExpression, clrTypes[c], isSafe, engine);
                 builder.AppendLine("            }");
             }
             else
             {
-                WriteNonNullValue(builder, "            ", parameterName, parameterPrefix, valueExpression, isSafe);
+                WriteNonNullValue(builder, "            ", parameterName, parameterPrefix, valueExpression, clrTypes[c], isSafe, engine);
             }
         }
 
@@ -89,11 +91,13 @@ internal static class UpdateSourceWriter
         string parameterName,
         string parameterPrefix,
         string valueExpression,
-        bool isSafe)
+        string clrType,
+        bool isSafe,
+        DatabaseEngine engine)
     {
         if (isSafe)
         {
-            builder.AppendLine($"{indent}parts.Add(SqlLiteral.ToLiteral({valueExpression}));");
+            builder.AppendLine($"{indent}parts.Add({SafeKeyLiteral.ToLiteralExpression(valueExpression, clrType, engine)});");
             return;
         }
 

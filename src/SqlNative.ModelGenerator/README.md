@@ -359,6 +359,17 @@ var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
 | A null is written as `NULL` | A nullable column | The value is checked first, and a null is written as the `NULL` literal instead of being sent as a parameter. |
 | Everything else is a parameter | A string, a byte array, any other type | The value is sent as a parameter, so the provider escapes it. |
 
+**A boolean is rendered per engine.** The databases do not agree on the literal, so the generator picks the one the target accepts:
+
+| Engine | Generated call | SQL |
+| --- | --- | --- |
+| `mssql` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
+| `mysql` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
+| `oracle` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
+| `postgresql` | `SqlLiteral.ToLiteralBool(item.IsActive)` | `TRUE` / `FALSE` |
+
+PostgreSQL has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way and cannot store `TRUE` or `FALSE` in a column.
+
 The generated insert reads:
 
 ```csharp

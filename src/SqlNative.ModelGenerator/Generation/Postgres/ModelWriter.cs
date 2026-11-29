@@ -291,7 +291,7 @@ internal sealed class PostgresModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is rendered
                     // as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}")});");
+                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}", primaryKeys[0].ClrType, DatabaseEngine.Postgres)});");
                 }
                 else
                 {
@@ -407,9 +407,10 @@ internal sealed class PostgresModelWriter : IModelWriter
                 {
                     ColumnValueWriter.WriteValue(
                         builder, "                ", $"p{pIndex}", "@p", $"item.{pk.RowName}",
+                        pk.ClrType,
                         SafeKeyLiteral.IsNullable(pk.RowType),
                         SafeKeyLiteral.IsSafe(pk.ClrType),
-                        "parameters", "placeholders", "index++", true);
+                        "parameters", "placeholders", "index++", DatabaseEngine.Postgres, true);
                     pIndex++;
                 }
 
@@ -421,9 +422,10 @@ internal sealed class PostgresModelWriter : IModelWriter
                 var c = columnsWithoutPk[i];
                 ColumnValueWriter.WriteValue(
                     builder, "            ", $"p{pIndex}", "@p", $"item.{c.RowName}",
+                    c.ClrType,
                     SafeKeyLiteral.IsNullable(c.RowType),
                     SafeKeyLiteral.IsSafe(c.ClrType),
-                    "parameters", "placeholders", "index++", true);
+                    "parameters", "placeholders", "index++", DatabaseEngine.Postgres, true);
                 pIndex++;
             }
 
@@ -569,7 +571,8 @@ internal sealed class PostgresModelWriter : IModelWriter
             sourceColumns.Select(c => c.RowName).ToArray(),
             sourceColumns.Select(c => c.RowType).ToArray(),
             sourceColumns.Select(c => c.ClrType).ToArray(),
-            "@p");
+            "@p",
+            DatabaseEngine.Postgres);
         builder.AppendLine();
         builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();

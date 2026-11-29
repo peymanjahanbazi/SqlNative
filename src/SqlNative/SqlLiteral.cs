@@ -32,51 +32,348 @@ public static class SqlLiteral
     /// <summary>
     /// Renders <paramref name="value"/> as a SQL literal.
     /// </summary>
-    /// <param name="value">The value to render. Its type must be one of the types listed in <see cref="IsSafe"/>.</param>
-    /// <returns>The literal text of the value, without any surrounding quotes for numeric and boolean values.</returns>
-    /// <exception cref="ArgumentException">The value is of a type that cannot be rendered safely.</exception>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
     /// <remarks>
-    /// Numbers are rendered with the invariant culture, so a decimal separator of the current
-    /// culture never leaks into the statement. Booleans render as <c>1</c> and <c>0</c>, which
-    /// every supported database accepts in a boolean context. Guid, date and time values render
-    /// as quoted literals in the ISO 8601 form.
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
     /// </remarks>
-    public static string ToLiteral(object value)
-    {
-        switch (value)
-        {
-            case null:
-                return "NULL";
+    public static string ToLiteral(byte value)
+        => value.ToString(CultureInfo.InvariantCulture);
 
-            // The databases that SqlNative targets have no boolean literal of their own,
-            // but they all accept 1 and 0 in a boolean context.
-            case bool b:
-                return b ? "1" : "0";
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(byte? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
 
-            case byte v: return v.ToString(CultureInfo.InvariantCulture);
-            case sbyte v: return v.ToString(CultureInfo.InvariantCulture);
-            case short v: return v.ToString(CultureInfo.InvariantCulture);
-            case ushort v: return v.ToString(CultureInfo.InvariantCulture);
-            case int v: return v.ToString(CultureInfo.InvariantCulture);
-            case uint v: return v.ToString(CultureInfo.InvariantCulture);
-            case long v: return v.ToString(CultureInfo.InvariantCulture);
-            case ulong v: return v.ToString(CultureInfo.InvariantCulture);
-            case float v: return v.ToString("R", CultureInfo.InvariantCulture);
-            case double v: return v.ToString("R", CultureInfo.InvariantCulture);
-            case decimal v: return v.ToString(CultureInfo.InvariantCulture);
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(sbyte value)
+        => value.ToString(CultureInfo.InvariantCulture);
 
-            case Guid v: return $"'{v:D}'";
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(sbyte? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
 
-            // The round trip format keeps the ticks, so the value survives the round trip
-            // through the statement unchanged.
-            case DateTime v: return $"'{v.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)}'";
-            case DateTimeOffset v: return $"'{v.ToString("yyyy-MM-dd HH:mm:ss.fffffffzzz", CultureInfo.InvariantCulture)}'";
-            case TimeSpan v: return $"'{v.ToString("c", CultureInfo.InvariantCulture)}'";
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(short value)
+        => value.ToString(CultureInfo.InvariantCulture);
 
-            default:
-                throw new ArgumentException(
-                    $"The type '{value.GetType()}' cannot be rendered as a SQL literal. Pass the value as a parameter instead.",
-                    nameof(value));
-        }
-    }
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(short? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(ushort value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(ushort? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(int value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(int? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(uint value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(uint? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(long value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(long? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(ulong value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(ulong? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(float value)
+        => value.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(float? value)
+        => value?.ToString("R", CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(double value)
+        => value.ToString("R", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(double? value)
+        => value?.ToString("R", CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value.</returns>
+    /// <remarks>
+    /// The value is rendered with the invariant culture, so a decimal separator of the current
+    /// culture never leaks into the statement.
+    /// </remarks>
+    public static string ToLiteral(decimal value)
+        => value.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, or <c>NULL</c>.</returns>
+    public static string ToLiteral(decimal? value)
+        => value?.ToString(CultureInfo.InvariantCulture) ?? "NULL";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes.</returns>
+    public static string ToLiteral(Guid value)
+        => $"'{value:D}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes, or <c>NULL</c>.</returns>
+    public static string ToLiteral(Guid? value)
+        => value is null ? "NULL" : $"'{value.Value:D}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes.</returns>
+    /// <remarks>
+    /// The round trip format keeps the ticks, so the value survives the round trip
+    /// through the statement unchanged.
+    /// </remarks>
+    public static string ToLiteral(DateTime value)
+        => $"'{value.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes, or <c>NULL</c>.</returns>
+    /// <remarks>
+    /// The round trip format keeps the ticks, so the value survives the round trip
+    /// through the statement unchanged.
+    /// </remarks>
+    public static string ToLiteral(DateTime? value)
+        => value is null
+            ? "NULL"
+            : $"'{value.Value.ToString("yyyy-MM-dd HH:mm:ss.fffffff", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes.</returns>
+    /// <remarks>
+    /// The round trip format keeps the ticks, so the value survives the round trip
+    /// through the statement unchanged.
+    /// </remarks>
+    public static string ToLiteral(DateTimeOffset value)
+        => $"'{value.ToString("yyyy-MM-dd HH:mm:ss.fffffffzzz", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes, or <c>NULL</c>.</returns>
+    /// <remarks>
+    /// The round trip format keeps the ticks, so the value survives the round trip
+    /// through the statement unchanged.
+    /// </remarks>
+    public static string ToLiteral(DateTimeOffset? value)
+        => value is null
+            ? "NULL"
+            : $"'{value.Value.ToString("yyyy-MM-dd HH:mm:ss.fffffffzzz", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes.</returns>
+    public static string ToLiteral(TimeSpan value)
+        => $"'{value.ToString("c", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns>The literal text of the value, wrapped in single quotes, or <c>NULL</c>.</returns>
+    public static string ToLiteral(TimeSpan? value)
+        => value is null
+            ? "NULL"
+            : $"'{value.Value.ToString("c", CultureInfo.InvariantCulture)}'";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal holding an integer.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns><c>1</c> when the value is true, <c>0</c> when it is false.</returns>
+    /// <remarks>
+    /// The databases that SqlNative targets have no boolean literal of their own, but they all
+    /// accept 1 and 0 in a boolean context.
+    /// </remarks>
+    public static string ToLiteralInt(bool value)
+        => value ? "1" : "0";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal holding an integer.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns><c>1</c> when the value is true, <c>0</c> when it is false, or <c>NULL</c>.</returns>
+    public static string ToLiteralInt(bool? value)
+        => value is null ? "NULL" : (value.Value ? "1" : "0");
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal holding a boolean.
+    /// </summary>
+    /// <param name="value">The value to render.</param>
+    /// <returns><c>TRUE</c> when the value is true, <c>FALSE</c> when it is false.</returns>
+    /// <remarks>
+    /// PostgreSQL has a real boolean type and rejects an integer, so it needs this form.
+    /// </remarks>
+    public static string ToLiteralBool(bool value)
+        => value ? "TRUE" : "FALSE";
+
+    /// <summary>
+    /// Renders <paramref name="value"/> as a SQL literal holding a boolean.
+    /// </summary>
+    /// <param name="value">The value to render. A null value renders as <c>NULL</c>.</param>
+    /// <returns><c>TRUE</c> when the value is true, <c>FALSE</c> when it is false, or <c>NULL</c>.</returns>
+    /// <remarks>
+    /// PostgreSQL has a real boolean type and rejects an integer, so it needs this form.
+    /// </remarks>
+    public static string ToLiteralBool(bool? value)
+        => value is null ? "NULL" : (value.Value ? "TRUE" : "FALSE");
 }

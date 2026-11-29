@@ -312,14 +312,16 @@ The `@` prefix is optional — `@deptid` and `deptid` both bind to `@deptid`.
 
 ### Inlining values as literals
 
-`SqlLiteral` renders a value as a SQL literal instead of sending it as a parameter. It only accepts the types whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan` — and throws an `ArgumentException` for anything else, a string in particular.
+`SqlLiteral` renders a value as a SQL literal instead of sending it as a parameter. It only accepts the types whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan`. There is one overload per type, and one for the nullable form of each, so a null renders as the `NULL` literal.
 
 ```csharp
 SqlLiteral.ToLiteral(42);                          // 42
 SqlLiteral.ToLiteral(1.5m);                        // 1.5
-SqlLiteral.ToLiteral(true);                        // 1
 SqlLiteral.ToLiteral(Guid.Empty);                  // '00000000-0000-0000-0000-000000000000'
 SqlLiteral.ToLiteral(new DateTime(2026, 11, 29));  // '2026-11-29 00:00:00.0000000'
+
+SqlLiteral.ToLiteral((int?)null);                  // NULL
+SqlLiteral.ToLiteral((int?)42);                     // 42
 
 SqlLiteral.IsSafe("text");  // false
 SqlLiteral.IsSafe(42);      // true
@@ -327,13 +329,19 @@ SqlLiteral.IsSafe(42);      // true
 
 Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. The generator uses this to inline a value whose type is safe, and falls back to a parameter for every other type.
 
-A null value renders as the `NULL` literal:
+A boolean has two forms, because the databases do not agree on the literal:
 
 ```csharp
-SqlLiteral.ToLiteral(null);  // NULL
+SqlLiteral.ToLiteralInt(true);   // 1
+SqlLiteral.ToLiteralInt(false);  // 0
+
+SqlLiteral.ToLiteralBool(true);  // TRUE
+SqlLiteral.ToLiteralBool(false); // FALSE
 ```
 
-The generator writes a null as the `NULL` literal too, so a null column never travels as a parameter.
+`ToLiteralInt` is the form for SQL Server, MySQL and Oracle. `ToLiteralBool` is the form for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine.
+
+A null column is written as the `NULL` literal by the generator too, so a null never travels as a parameter.
 
 ---
 
