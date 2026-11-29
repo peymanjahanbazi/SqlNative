@@ -421,9 +421,11 @@ internal sealed class MsSqlModelWriter : IModelWriter
                 builder.AppendLine("            {");
                 foreach (var pk in pkColumns)
                 {
-                    builder.AppendLine($"                var p{pIndex} = \"@p\" + index++;");
-                    builder.AppendLine($"                parameters[p{pIndex}] = item.{pk.RowName};");
-                    builder.AppendLine($"                placeholders.Add(p{pIndex});");
+                    ColumnValueWriter.WriteValue(
+                        builder, "                ", $"p{pIndex}", "@p", $"item.{pk.RowName}",
+                        SafeKeyLiteral.IsNullable(pk.RowType),
+                        SafeKeyLiteral.IsSafe(pk.ClrType),
+                        "parameters", "placeholders", "index++", true);
                     pIndex++;
                 }
 
@@ -433,9 +435,11 @@ internal sealed class MsSqlModelWriter : IModelWriter
             for (var i = 0; i < columnsWithoutPk.Length; i++)
             {
                 var c = columnsWithoutPk[i];
-                builder.AppendLine($"            var p{pIndex} = \"@p\" + index++;");
-                builder.AppendLine($"            parameters[p{pIndex}] = item.{c.RowName};");
-                builder.AppendLine($"            placeholders.Add(p{pIndex});");
+                ColumnValueWriter.WriteValue(
+                    builder, "            ", $"p{pIndex}", "@p", $"item.{c.RowName}",
+                    SafeKeyLiteral.IsNullable(c.RowType),
+                    SafeKeyLiteral.IsSafe(c.ClrType),
+                    "parameters", "placeholders", "index++", true);
                 pIndex++;
             }
 
@@ -559,14 +563,11 @@ internal sealed class MsSqlModelWriter : IModelWriter
         IReadOnlyList<ColumnModel> columns)
     {
         var sourceColumns = SourceColumns(primaryKeys, updateColumns);
-        var firstSelectParts = new List<string>(sourceColumns.Count);
-        var nextSelectParts = new List<string>(sourceColumns.Count);
+        var columnAliases = new List<string>(sourceColumns.Count);
         var setParts = new List<string>(updateColumns.Count);
         for (var i = 0; i < sourceColumns.Count; i++)
         {
-            var placeholder = "{" + "p" + i + "}";
-            firstSelectParts.Add(placeholder + " AS " + helper.EscapeCsStringLiteralNoQuote(helper.WrapObjectName(sourceColumns[i].Column.Name)));
-            nextSelectParts.Add(placeholder);
+            columnAliases.Add(helper.EscapeCsStringLiteralNoQuote(helper.WrapObjectName(sourceColumns[i].Column.Name)));
         }
 
         foreach (var column in updateColumns)
@@ -580,25 +581,13 @@ internal sealed class MsSqlModelWriter : IModelWriter
         builder.AppendLine("        var selects = new List<string>();");
         builder.AppendLine("        var index = 1;");
         builder.AppendLine();
-        builder.AppendLine("        for (var i = 0; i < rows.Count; i++)");
-        builder.AppendLine("        {");
-        builder.AppendLine("            var item = rows[i];");
-        for (var i = 0; i < sourceColumns.Count; i++)
-        {
-            builder.AppendLine($"            var p{i} = \"@p\" + index++;");
-        }
-
-        builder.AppendLine();
-        for (var i = 0; i < sourceColumns.Count; i++)
-        {
-            builder.AppendLine($"            parameters[p{i}] = item.{sourceColumns[i].RowName};");
-        }
-
-        builder.AppendLine();
-        builder.AppendLine("            selects.Add(i == 0");
-        builder.AppendLine("                ? $\"SELECT " + string.Join(", ", firstSelectParts) + "\"");
-        builder.AppendLine("                : $\"SELECT " + string.Join(", ", nextSelectParts) + "\");");
-        builder.AppendLine("        }");
+        UpdateSourceWriter.WriteRowLoop(
+            builder,
+            columnAliases,
+            sourceColumns.Select(c => c.RowName).ToArray(),
+            sourceColumns.Select(c => c.RowType).ToArray(),
+            sourceColumns.Select(c => c.ClrType).ToArray(),
+            "@p");
         builder.AppendLine();
         builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();

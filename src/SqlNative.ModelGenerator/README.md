@@ -306,7 +306,7 @@ both paths run the same code.
 | --- | --- |
 | `SelectAsync(Func<Countries, string> predicate, object parameters, CancellationToken ct)` | `SELECT {e.Star} FROM {e}`, plus a `WHERE` when the predicate returns a non-empty string. Calls `.ExecuteAsync<CountriesRow>(ct)`. |
 | `InsertAsync(row, InsertOptions, CancellationToken ct)` | Builds an `InsertModel`, runs it, and — when asked — re-reads the row and copies every field back onto the object you passed in. |
-| `InsertAsync(List<row>, InsertOptions, CancellationToken ct)` | One multi-row `INSERT` with `@p1, @p2, …` parameters. With `LoadRecord` it falls back to looping single inserts, because the reload is per-row. On MySQL, a table with an auto-increment key behaves the same way when `LoadRecord` is used; without `LoadRecord` the rows are always inserted with one multi-row `INSERT`. |
+| `InsertAsync(List<row>, InsertOptions, CancellationToken ct)` | One multi-row `INSERT`, with the values of the safe columns inlined as literals and the rest sent as `@p1, @p2, …` parameters. With `LoadRecord` it falls back to looping single inserts, because the reload is per-row. On MySQL, a table with an auto-increment key behaves the same way when `LoadRecord` is used; without `LoadRecord` the rows are always inserted with one multi-row `INSERT`. |
 | `UpdateAsync(row, bool reload, CancellationToken ct)` | `SET` every non-key column, `WHERE {e.Id} = @Key`. With `reload`, re-reads by key and copies the result back. |
 | `UpdateAsync(List<row>, bool reload, CancellationToken ct)` | Chunks the list and delegates to `UpdateBatchAsync`. With `reload`, re-reads all keys in one `IN (…)` query and matches results back by key. |
 | `DeleteAsync(row, CancellationToken ct)` | `ctx.DeleteByIdAsync<Countries, long>(row.Key, ct)`. |
@@ -351,23 +351,67 @@ if (parametersPerStatement <= 0) parametersPerStatement = 60_000;
 var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
 ```
 
-**The delete key is inlined when its type is safe.** `DeleteAsync(List<row>)` builds the `WHERE {e.Id} IN (…)` list from the primary key of every row. When the key is a single column of a type whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan` — the value is rendered as a literal and sent as part of the statement, so the delete needs no parameters at all:
+**Values are inlined when their type is safe, and a null is written as `NULL`.** The same two rules apply to `InsertAsync`, `UpdateAsync` and `DeleteAsync`:
+
+| Rule | Applies to | Effect |
+| --- | --- | --- |
+| A safe type is inlined | A column whose type cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan` | The value is rendered as a literal and sent as part of the statement. No parameter is created for it. |
+| A null is written as `NULL` | A nullable column | The value is checked first, and a null is written as the `NULL` literal instead of being sent as a parameter. |
+| Everything else is a parameter | A string, a byte array, any other type | The value is sent as a parameter, so the provider escapes it. |
+
+The generated insert reads:
 
 ```csharp
-// A table with an int primary key: the keys are inlined.
-var keys = new List<string>();
+// A table with an int primary key, a nullable int, a nullable string and a date.
 foreach (var item in rows)
 {
-    keys.Add(SqlLiteral.ToLiteral(item.Id));
+    var placeholders = new List<string>();
+
+    if (!skipPrimaryKey)
+    {
+        placeholders.Add(SqlLiteral.ToLiteral(item.MemberId));
+        placeholders.Add(SqlLiteral.ToLiteral(item.BookId));
+    }
+    if (item.Rating == null)
+    {
+        placeholders.Add("NULL");
+    }
+    else
+    {
+        placeholders.Add(SqlLiteral.ToLiteral(item.Rating));
+    }
+    if (item.Comment == null)
+    {
+        placeholders.Add("NULL");
+    }
+    else
+    {
+        var p3 = "@p" + index++;
+        parameters[p3] = item.Comment;
+        placeholders.Add(p3);
+    }
+    placeholders.Add(SqlLiteral.ToLiteral(item.CreatedAt));
+
+    tuples.Add("(" + string.Join(", ", placeholders) + ")");
 }
 ```
+
+which produces:
+
+```sql
+INSERT INTO Reviews
+(MemberId, BookId, Rating, Comment, CreatedAt)
+VALUES (7, 42, NULL, @p1, '2026-11-29 13:45:07.0000000')
+```
+
+`DeleteAsync(List<row>)` follows the same rule for the key of the `WHERE {e.Id} IN (…)` list. When the key is a single column of a safe type, the values are inlined and the delete needs no parameters at all:
 
 ```sql
 DELETE FROM Orders
 WHERE Id IN (1, 2, 3)
 ```
 
-Every other key type — a string in particular, which can carry a SQL injection payload — is still sent as a parameter, exactly as before:
+A string key is still sent as a parameter, exactly as before, because a string can carry a SQL injection payload:
 
 ```csharp
 // A table with a varchar primary key: the keys are parameters.
@@ -382,7 +426,26 @@ foreach (var item in rows)
 }
 ```
 
-A composite primary key is always parameterised, because each key column takes part in its own condition.
+A composite primary key is always parameterised in `DeleteAsync`, because each key column takes part in its own condition.
+
+`UpdateAsync(List<row>)` builds a derived table that holds the new values of every row, and the same two rules apply there. The first select declares the column names, the rest list the values only:
+
+```sql
+UPDATE Reviews
+SET Rating = t2.Rating, Comment = t2.Comment, CreatedAt = t2.CreatedAt
+FROM Reviews
+INNER JOIN (SELECT 7 AS MemberId, 42 AS BookId, NULL AS Rating, @p1 AS Comment, '2026-11-29 13:45:07.0000000' AS CreatedAt) AS t2
+  ON MemberId = t2.MemberId AND BookId = t2.BookId
+```
+
+**The reload path follows the same two rules.** When the rows are re-read after the insert or the update, the key of the reload query is inlined when its type is safe, and a null is written as `NULL`:
+
+```csharp
+// The reload of an insert on a table with an auto-increment key.
+var loaded = await SelectAsync(t => $"{t.Id} = {(skipPrimaryKey ? "LAST_INSERT_ID()" : SqlLiteral.ToLiteral(item.Id))}", null, ct).ConfigureAwait(false);
+```
+
+The parameters of the reload are held in their own dictionary, `reloadParameters`, and are only used for the key columns whose type is not safe.
 
 The generated code is verbose by design. There is no reflection and no runtime expression parser in the hot path — every `GetOrdinal`, every type conversion and every parameter name is written out, so the JIT has nothing to work out.
 

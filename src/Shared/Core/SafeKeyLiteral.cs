@@ -1,8 +1,9 @@
 namespace SqlNative.Core;
 
 /// <summary>
-/// Decides whether a primary key column can be inlined into a generated statement as a
-/// literal instead of being sent as a parameter.
+/// Decides whether a column can be inlined into a generated statement as a literal instead of
+/// being sent as a parameter, and whether it can carry a NULL that has to be written as the
+/// <c>NULL</c> literal.
 /// </summary>
 /// <remarks>
 /// The value types handled here are rendered by <see cref="SqlNative.SqlLiteral"/> using the
@@ -26,6 +27,15 @@ internal static class SafeKeyLiteral
     };
 
     /// <summary>
+    /// The CLR types whose values are objects and can therefore hold null.
+    /// </summary>
+    private static readonly HashSet<string> ReferenceTypes = new(StringComparer.Ordinal)
+    {
+        "string", "byte[]", "object",
+        "System.Net.IPAddress", "NpgsqlTypes.NpgsqlPoint", "System.Collections.BitArray",
+    };
+
+    /// <summary>
     /// True when a column of the given CLR type can be inlined as a literal.
     /// </summary>
     /// <param name="clrType">The CLR type of the column. The nullable form is accepted as well.</param>
@@ -38,6 +48,29 @@ internal static class SafeKeyLiteral
         }
 
         return SafeTypes.Contains(clrType.TrimEnd('?'));
+    }
+
+    /// <summary>
+    /// True when a column of the given row type can hold null, so its value has to be checked
+    /// before it is written into the statement.
+    /// </summary>
+    /// <param name="rowType">The type of the column as it appears in the row class.</param>
+    /// <returns>True for a nullable value type and for a reference type.</returns>
+    public static bool IsNullable(string rowType)
+    {
+        if (string.IsNullOrEmpty(rowType))
+        {
+            return false;
+        }
+
+        // A nullable value type is written as "int?", "DateTime?" and so on.
+        if (rowType.EndsWith("?", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        // A reference type holds null without the type saying so.
+        return ReferenceTypes.Contains(rowType);
     }
 
     /// <summary>

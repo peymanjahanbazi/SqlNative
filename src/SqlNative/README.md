@@ -325,7 +325,15 @@ SqlLiteral.IsSafe("text");  // false
 SqlLiteral.IsSafe(42);      // true
 ```
 
-Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. The generator uses this to inline a primary key whose type is safe, and falls back to a parameter for every other type.
+Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. The generator uses this to inline a value whose type is safe, and falls back to a parameter for every other type.
+
+A null value renders as the `NULL` literal:
+
+```csharp
+SqlLiteral.ToLiteral(null);  // NULL
+```
+
+The generator writes a null as the `NULL` literal too, so a null column never travels as a parameter.
 
 ---
 

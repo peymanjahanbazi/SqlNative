@@ -403,16 +403,28 @@ internal sealed class OracleModelWriter : IModelWriter
                 // own and its key is read back with currval right after the insert.
                 var pkStructure = primaryKeys[0].StructureName;
                 var withoutPkColumnsText = string.Join(", ", columnsWithoutPk.Select(c => "{e." + c.StructureName + "}"));
-                var withoutPkValues = string.Join(", ", columnsWithoutPk.Select(c => ":" + c.RowName));
-                var withoutPkParameters = string.Join(", ", columnsWithoutPk.Select(c => c.RowName + " = item." + c.RowName));
                 builder.AppendLine("        foreach (var item in rows)");
                 builder.AppendLine("        {");
+                builder.AppendLine("            var parameters = new Dictionary<string, object?>();");
+                builder.AppendLine("            var values = new List<string>();");
+                builder.AppendLine("            var index = 1;");
+                builder.AppendLine();
+                for (var i = 0; i < columnsWithoutPk.Length; i++)
+                {
+                    var c = columnsWithoutPk[i];
+                    ColumnValueWriter.WriteValue(
+                        builder, "            ", $"p{i}", ":p", $"item.{c.RowName}",
+                        SafeKeyLiteral.IsNullable(c.RowType),
+                        SafeKeyLiteral.IsSafe(c.ClrType),
+                        "parameters", "values", "index++", true);
+                }
+                builder.AppendLine();
                 builder.AppendLine($"            await Context.BuildQuery<{className}>((q, e) => q");
                 builder.AppendLine("                .Config(() => e.DisableAlias = true)");
                 builder.AppendLine("                .Append($\"INSERT INTO {e}\")");
                 builder.AppendLine($"                .Append($\"({withoutPkColumnsText})\")");
-                builder.AppendLine($"                .Append($\"VALUES ({withoutPkValues})\")");
-                builder.AppendLine($"                .AddParameters(new {{ {withoutPkParameters} }})");
+                builder.AppendLine("                .Append(\"VALUES (\" + string.Join(\", \", values) + \")\")");
+                builder.AppendLine("                .AddParameters(parameters)");
                 builder.AppendLine("                ).ExecuteNonQueryAsync(ct).ConfigureAwait(false);");
                 builder.AppendLine();
                 builder.AppendLine("            if (loadRecord)");
@@ -453,9 +465,11 @@ internal sealed class OracleModelWriter : IModelWriter
                     builder.AppendLine("            {");
                     foreach (var pk in pkColumns)
                     {
-                        builder.AppendLine($"                var p{pIndex} = \":p\" + index++;");
-                        builder.AppendLine($"                parameters[p{pIndex}] = item.{pk.RowName};");
-                        builder.AppendLine($"                placeholders.Add(p{pIndex});");
+                        ColumnValueWriter.WriteValue(
+                            builder, "                ", $"p{pIndex}", ":p", $"item.{pk.RowName}",
+                            SafeKeyLiteral.IsNullable(pk.RowType),
+                            SafeKeyLiteral.IsSafe(pk.ClrType),
+                            "parameters", "placeholders", "index++", true);
                         pIndex++;
                     }
 
@@ -465,9 +479,11 @@ internal sealed class OracleModelWriter : IModelWriter
                 for (var i = 0; i < columnsWithoutPk.Length; i++)
                 {
                     var c = columnsWithoutPk[i];
-                    builder.AppendLine($"            var p{pIndex} = \":p\" + index++;");
-                    builder.AppendLine($"            parameters[p{pIndex}] = item.{c.RowName};");
-                    builder.AppendLine($"            placeholders.Add(p{pIndex});");
+                    ColumnValueWriter.WriteValue(
+                        builder, "            ", $"p{pIndex}", ":p", $"item.{c.RowName}",
+                        SafeKeyLiteral.IsNullable(c.RowType),
+                        SafeKeyLiteral.IsSafe(c.ClrType),
+                        "parameters", "placeholders", "index++", true);
                     pIndex++;
                 }
 
@@ -500,9 +516,19 @@ internal sealed class OracleModelWriter : IModelWriter
                     builder.AppendLine("            {");
                     if (primaryKeys.Count == 1)
                     {
-                        builder.AppendLine("                var p = \":p\" + reloadIndex++;");
-                        builder.AppendLine($"                reloadParameters[p] = item.{primaryKeys[0].RowName};");
-                        builder.AppendLine("                reloadParts.Add(p);");
+                        var key = primaryKeys[0];
+                        if (SafeKeyLiteral.IsSafe(key.ClrType))
+                        {
+                            // The key type cannot carry user supplied text, so the value is
+                            // written into the condition as a literal.
+                            builder.AppendLine($"                reloadParts.Add(SqlLiteral.ToLiteral(item.{key.RowName}));");
+                        }
+                        else
+                        {
+                            builder.AppendLine("                var p = \":p\" + reloadIndex++;");
+                            builder.AppendLine($"                reloadParameters[p] = item.{key.RowName};");
+                            builder.AppendLine("                reloadParts.Add(p);");
+                        }
                     }
                     else
                     {
@@ -510,10 +536,20 @@ internal sealed class OracleModelWriter : IModelWriter
                         builder.AppendLine("                var conditionIndex = 0;");
                         foreach (var key in primaryKeys)
                         {
-                            builder.AppendLine($"                var p{key.StructureName} = \":p\" + (reloadIndex + conditionIndex++);");
-                            builder.AppendLine($"                parameters[p{key.StructureName}] = item.{key.RowName};");
                             var quotedKeyName = QuoteIdentifier(key.Column.Name, helper);
-                            builder.AppendLine($"                conditions.Add(\"{quotedKeyName.Replace("\"", "\\\"")}\" + \" = \" + p{key.StructureName});");
+                            var keyText = $"\"{quotedKeyName.Replace("\"", "\\\"")}\"";
+                            if (SafeKeyLiteral.IsSafe(key.ClrType))
+                            {
+                                // The key type cannot carry user supplied text, so the value is
+                                // written into the condition as a literal.
+                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + SqlLiteral.ToLiteral(item.{key.RowName}));");
+                            }
+                            else
+                            {
+                                builder.AppendLine($"                var p{key.StructureName} = \":p\" + (reloadIndex + conditionIndex++);");
+                                builder.AppendLine($"                reloadParameters[p{key.StructureName}] = item.{key.RowName};");
+                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + p{key.StructureName});");
+                            }
                         }
                         builder.AppendLine("                reloadIndex += conditionIndex;");
                         builder.AppendLine("                    reloadParts.Add(\"(\" + string.Join(\" AND \", conditions) + \")\");");
@@ -645,14 +681,11 @@ internal sealed class OracleModelWriter : IModelWriter
         IReadOnlyList<ColumnModel> columns)
     {
         var sourceColumns = SourceColumns(primaryKeys, updateColumns);
-        var firstSelectParts = new List<string>(sourceColumns.Count);
-        var nextSelectParts = new List<string>(sourceColumns.Count);
+        var columnAliases = new List<string>(sourceColumns.Count);
         var setParts = new List<string>(updateColumns.Count);
         for (var i = 0; i < sourceColumns.Count; i++)
         {
-            var placeholder = "{" + "p" + i + "}";
-            firstSelectParts.Add(placeholder + " AS " + helper.EscapeCsStringLiteralNoQuote(QuoteIdentifier(sourceColumns[i].Column.Name, helper)));
-            nextSelectParts.Add(placeholder);
+            columnAliases.Add(helper.EscapeCsStringLiteralNoQuote(QuoteIdentifier(sourceColumns[i].Column.Name, helper)));
         }
 
         foreach (var column in updateColumns)
@@ -666,25 +699,13 @@ internal sealed class OracleModelWriter : IModelWriter
         builder.AppendLine("        var selects = new List<string>();");
         builder.AppendLine("        var index = 1;");
         builder.AppendLine();
-        builder.AppendLine("        for (var i = 0; i < rows.Count; i++)");
-        builder.AppendLine("        {");
-        builder.AppendLine("            var item = rows[i];");
-        for (var i = 0; i < sourceColumns.Count; i++)
-        {
-            builder.AppendLine($"            var p{i} = \":p\" + index++;");
-        }
-
-        builder.AppendLine();
-        for (var i = 0; i < sourceColumns.Count; i++)
-        {
-            builder.AppendLine($"            parameters[p{i}] = item.{sourceColumns[i].RowName};");
-        }
-
-        builder.AppendLine();
-        builder.AppendLine("            selects.Add(i == 0");
-        builder.AppendLine("                ? $\"SELECT " + string.Join(", ", firstSelectParts) + "\"");
-        builder.AppendLine("                : $\"SELECT " + string.Join(", ", nextSelectParts) + "\");");
-        builder.AppendLine("        }");
+        UpdateSourceWriter.WriteRowLoop(
+            builder,
+            columnAliases,
+            sourceColumns.Select(c => c.RowName).ToArray(),
+            sourceColumns.Select(c => c.RowType).ToArray(),
+            sourceColumns.Select(c => c.ClrType).ToArray(),
+            ":p");
         builder.AppendLine();
         builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();
