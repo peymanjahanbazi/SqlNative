@@ -5,7 +5,7 @@ namespace SqlNative.Core;
 internal static class OracleClrTypeMapper
 {
     private static readonly Regex OracleTypeRegex = new(
-        @"^\s*([a-z][a-z0-9_]*)\s*(?:\(\s*(\d+)\s*(?:,\s*\d+)?\s*\))?\s*$",
+        @"^\s*([a-z][a-z0-9_]*)\s*(?:\(\s*(\d+\s*(?:,\s*\d+)?)\s*\))?\s*$",
         RegexOptions.IgnoreCase);
 
     private static readonly HashSet<string> BinaryTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -23,12 +23,26 @@ internal static class OracleClrTypeMapper
     private static readonly HashSet<string> ValueTypes = new(StringComparer.Ordinal)
     {
         "bool", "char", "sbyte", "byte", "short", "ushort", "int", "uint",
-        "long", "ulong", "float", "double", "decimal", "DateTime", "TimeSpan",
+        "long", "ulong", "float", "double", "decimal", "DateTime", "DateTimeOffset", "TimeSpan",
     };
 
     public static string MapToClrType(string columnRawType)
     {
-        var match = OracleTypeRegex.Match(columnRawType ?? string.Empty);
+        var type = (columnRawType ?? string.Empty).Trim();
+
+        // The timestamp types carry the words "with time zone" or "with local time
+        // zone", which the type pattern below does not cover.
+        if (type.Equals("TIMESTAMP WITH TIME ZONE", StringComparison.OrdinalIgnoreCase))
+        {
+            return "DateTimeOffset";
+        }
+
+        if (type.Equals("TIMESTAMP WITH LOCAL TIME ZONE", StringComparison.OrdinalIgnoreCase))
+        {
+            return "DateTime";
+        }
+
+        var match = OracleTypeRegex.Match(type);
         if (!match.Success)
         {
             return "string";
@@ -39,8 +53,15 @@ internal static class OracleClrTypeMapper
 
         var clr = baseType switch
         {
-            "number" or "binary_float" or "binary_double" => ResolveNumberType(width),
-            "varchar2" or "nvarchar2" or "char" or "nchar" or "clob" or "nclob" or "long" or "xmltype" or "xml" => "string",
+            "number" => ResolveNumberType(width),
+            // The binary floating point types are approximate, so they map to the
+            // matching CLR floating point type instead of decimal.
+            "binary_float" => "float",
+            "binary_double" => "double",
+            // A large character column is read through its OracleClob value, because the
+            // provider returns the raw bytes of the lob when it is asked for a string.
+            // The marker type below is a string in the row, but it has its own reader.
+            "clob" or "nclob" => "OracleClob",            "varchar2" or "nvarchar2" or "char" or "nchar" or "long" or "xmltype" or "xml" => "string",
             "date" or "timestamp" => "DateTime",
             "interval year" or "interval day" => "TimeSpan",
             "interval" => "TimeSpan",
@@ -69,6 +90,10 @@ internal static class OracleClrTypeMapper
         var type = clrType.TrimEnd('?');
         return type switch
         {
+            // A large character column holds an OracleClob, whose Value carries the
+            // text. The provider hands out the raw bytes of the lob when it is asked
+            // for a string, so the value is read from the lob itself.
+            "OracleClob" => $"reader.GetString({ordinal})",
             "string" => $"reader.GetString({ordinal})",
             "bool" => $"Convert.ToBoolean(reader.GetValue({ordinal}))",
             "byte" => $"Convert.ToByte(reader.GetValue({ordinal}))",
@@ -83,6 +108,7 @@ internal static class OracleClrTypeMapper
             "double" => $"Convert.ToDouble(reader.GetValue({ordinal}))",
             "decimal" => $"Convert.ToDecimal(reader.GetValue({ordinal}))",
             "DateTime" => $"Convert.ToDateTime(reader.GetValue({ordinal}))",
+            "DateTimeOffset" => $"(DateTimeOffset)reader.GetValue({ordinal})",
             "Guid" => $"reader.GetGuid({ordinal})",
             "byte[]" => $"(byte[])reader.GetValue({ordinal})",
             _ => $"({type})reader.GetValue({ordinal})",
@@ -98,7 +124,14 @@ internal static class OracleClrTypeMapper
             return "decimal";
         }
 
-        if (!int.TryParse(width, out var p))
+        // A NUMBER with a scale is an exact decimal value, so it maps to decimal even
+        // when its precision would fit into an integer type.
+        if (width.Contains(','))
+        {
+            return "decimal";
+        }
+
+        if (!int.TryParse(width.Trim(), out var p))
         {
             return "decimal";
         }

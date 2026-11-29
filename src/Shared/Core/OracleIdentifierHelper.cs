@@ -143,6 +143,16 @@ internal static class OracleIdentifierHelper
             }
         }
 
+        // Oracle folds an unquoted identifier to upper case, so an identifier that
+        // carries a lower case letter has to be quoted to keep its casing.
+        foreach (char c in identifier)
+        {
+            if (char.IsLower(c))
+            {
+                return true;
+            }
+        }
+
         if (_oracleReservedWords.Contains(identifier))
         {
             return true;

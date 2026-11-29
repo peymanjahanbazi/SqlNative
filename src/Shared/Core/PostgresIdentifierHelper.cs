@@ -150,6 +150,14 @@ internal static class PostgresIdentifierHelper
                 return true;
         }
 
+        // PostgreSQL folds an unquoted identifier to lower case, so an identifier that
+        // carries an upper case letter has to be quoted to keep its casing.
+        foreach (char c in identifier)
+        {
+            if (char.IsUpper(c))
+                return true;
+        }
+
         if (_postgresReservedWords.Contains(identifier))
             return true;
 

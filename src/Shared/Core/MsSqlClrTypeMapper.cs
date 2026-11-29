@@ -23,7 +23,7 @@ internal static class MsSqlClrTypeMapper
     private static readonly HashSet<string> ValueTypes = new(StringComparer.Ordinal)
     {
         "bool", "char", "sbyte", "byte", "short", "ushort", "int", "uint",
-        "long", "ulong", "float", "double", "decimal", "DateTime", "TimeSpan",
+        "long", "ulong", "float", "double", "decimal", "DateTime", "DateTimeOffset", "TimeSpan",
     };
 
     public static string MapToClrType(string columnRawType)
@@ -48,7 +48,8 @@ internal static class MsSqlClrTypeMapper
             "decimal" or "numeric" => "decimal",
             "money" or "smallmoney" => "decimal",
             "date" or "datetime" or "datetime2" or "smalldatetime" => "DateTime",
-            "datetimeoffset" => "DateTime",
+            // SQL Server hands a datetimeoffset column back as a DateTimeOffset.
+            "datetimeoffset" => "DateTimeOffset",
             "time" => "TimeSpan",
             "uniqueidentifier" => "Guid",
             _ when BinaryTypes.Contains(baseType) => "byte[]",
@@ -82,6 +83,7 @@ internal static class MsSqlClrTypeMapper
             "double" => $"Convert.ToDouble(reader.GetValue({ordinal}))",
             "decimal" => $"Convert.ToDecimal(reader.GetValue({ordinal}))",
             "DateTime" => $"Convert.ToDateTime(reader.GetValue({ordinal}))",
+            "DateTimeOffset" => $"(DateTimeOffset)reader.GetValue({ordinal})",
             "Guid" => $"reader.GetGuid({ordinal})",
             "byte[]" => $"(byte[])reader.GetValue({ordinal})",
             _ => $"({type})reader.GetValue({ordinal})",
