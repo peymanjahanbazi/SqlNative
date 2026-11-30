@@ -2,7 +2,9 @@ using System.Globalization;
 
 namespace SqlNative;
 
-internal abstract partial class TableRepository<Row, Table>
+public abstract partial class TableRepository<Row, Table>
+    where Row : TableRow, new()
+    where Table : TableStructure, new()
 {
     /// <summary>
     /// True when <paramref name="value"/> can be rendered as a SQL literal without any risk

@@ -3,8 +3,6 @@ namespace SqlNative;
 /// <summary>
 /// Provides common persistence operations for a PostgreSQL table row and its table structure.
 /// </summary>
-/// <typeparam name="Row">The row type persisted by this repository.</typeparam>
-/// <typeparam name="Table">The table structure type used by this repository.</typeparam>
 public abstract partial class TableRepositoryPostgres<Row, Table> : TableRepository<Row, Table>
     where Row : TableRow, new()
     where Table : TableStructure, new()
