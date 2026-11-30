@@ -405,12 +405,13 @@ internal sealed class PostgresModelWriter : IModelWriter
                 builder.AppendLine("            {");
                 foreach (var pk in pkColumns)
                 {
-                    ColumnValueWriter.WriteValue(
-                        builder, "                ", $"p{pIndex}", "@p", $"item.{pk.RowName}",
+                    PostgresColumnValueWriter.WriteValue(
+                        builder, "                ", $"p{pIndex}", $"item.{pk.RowName}",
                         pk.ClrType,
+                        PostgresNullCast.ForType(pk.Column.RawType),
                         SafeKeyLiteral.IsNullable(pk.RowType),
                         SafeKeyLiteral.IsSafe(pk.ClrType),
-                        "parameters", "placeholders", "index++", DatabaseEngine.Postgres, true);
+                        "parameters", "placeholders", "index++");
                     pIndex++;
                 }
 
@@ -420,12 +421,13 @@ internal sealed class PostgresModelWriter : IModelWriter
             for (var i = 0; i < columnsWithoutPk.Length; i++)
             {
                 var c = columnsWithoutPk[i];
-                ColumnValueWriter.WriteValue(
-                    builder, "            ", $"p{pIndex}", "@p", $"item.{c.RowName}",
+                PostgresColumnValueWriter.WriteValue(
+                    builder, "            ", $"p{pIndex}", $"item.{c.RowName}",
                     c.ClrType,
+                    PostgresNullCast.ForType(c.Column.RawType),
                     SafeKeyLiteral.IsNullable(c.RowType),
                     SafeKeyLiteral.IsSafe(c.ClrType),
-                    "parameters", "placeholders", "index++", DatabaseEngine.Postgres, true);
+                    "parameters", "placeholders", "index++");
                 pIndex++;
             }
 
@@ -565,14 +567,13 @@ internal sealed class PostgresModelWriter : IModelWriter
         builder.AppendLine("        var selects = new List<string>();");
         builder.AppendLine("        var index = 1;");
         builder.AppendLine();
-        UpdateSourceWriter.WriteRowLoop(
+        PostgresUpdateSourceWriter.WriteRowLoop(
             builder,
             columnAliases,
             sourceColumns.Select(c => c.RowName).ToArray(),
             sourceColumns.Select(c => c.RowType).ToArray(),
             sourceColumns.Select(c => c.ClrType).ToArray(),
-            "@p",
-            DatabaseEngine.Postgres);
+            sourceColumns.Select(c => PostgresNullCast.ForType(c.Column.RawType)).ToArray());
         builder.AppendLine();
         builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();
