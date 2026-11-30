@@ -18,4 +18,13 @@ public abstract class OracleTableStructure : TableStructure
     {
         Star = new OracleColumn("*", false, "", typeof(object), 0, this);
     }
+
+    public override string ToString()
+    {
+        if (DisableAlias)
+        {
+            return QuotedTableName;
+        }
+        return $"{QuotedTableName} {Alias}";
+    }
 }
