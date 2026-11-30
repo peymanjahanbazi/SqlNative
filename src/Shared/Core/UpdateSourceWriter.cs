@@ -97,7 +97,7 @@ internal static class UpdateSourceWriter
     {
         if (isSafe)
         {
-            builder.AppendLine($"{indent}parts.Add({SafeKeyLiteral.ToLiteralExpression(valueExpression, clrType, engine)});");
+            builder.AppendLine($"{indent}parts.Add(ToLiteral({valueExpression}));");
             return;
         }
 

@@ -301,7 +301,7 @@ internal sealed class MsSqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is rendered
                     // as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}", primaryKeys[0].ClrType, DatabaseEngine.MsSql)});");
+                    builder.AppendLine($"            keys.Add(ToLiteral(item.{primaryKeys[0].RowName}));");
                 }
                 else
                 {

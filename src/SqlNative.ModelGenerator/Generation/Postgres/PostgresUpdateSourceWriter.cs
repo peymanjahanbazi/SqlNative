@@ -102,10 +102,11 @@ internal static class PostgresUpdateSourceWriter
         if (isSafe)
         {
             // A boolean is rendered as TRUE or FALSE, because PostgreSQL has a real boolean
-            // type and rejects an integer.
-            var literal = clrType.TrimEnd('?') == "bool"
-                ? $"SqlLiteral.ToLiteralBool({valueExpression})"
-                : $"SqlLiteral.ToLiteral({valueExpression})";
+            // type and rejects an integer. A Guid is rendered with an explicit ::uuid cast,
+            // because PostgreSQL has a real uuid type and does not resolve an untyped string
+            // literal to it. The cast is needed here in particular, because the derived table
+            // has to infer the type of every branch of its UNION ALL.
+            var literal = $"ToLiteral({valueExpression})";
             builder.AppendLine($"{indent}parts.Add({literal});");
             return;
         }

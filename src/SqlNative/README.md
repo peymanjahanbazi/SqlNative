@@ -341,6 +341,15 @@ SqlLiteral.ToLiteralBool(false); // FALSE
 
 `ToLiteralInt` is the form for SQL Server, MySQL and Oracle. `ToLiteralBool` is the form for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine.
 
+A GUID has a PostgreSQL form too, because PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it:
+
+```csharp
+SqlLiteral.ToLiteral(Guid.Empty);    // '00000000-0000-0000-0000-000000000000'
+SqlLiteral.ToLiteralUuid(Guid.Empty); // '00000000-0000-0000-0000-000000000000'::uuid
+```
+
+The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The generator writes `ToLiteralUuid` for every `uuid` column on PostgreSQL and the plain `ToLiteral` on the other engines.
+
 A null column is written as the `NULL` literal by the generator too, so a null never travels as a parameter.
 
 ---

@@ -239,6 +239,8 @@ Two consumers inside the toolkit, each compiling its own copy:
 
 **`MsSqlClrTypeMapper.TextTypes` lists `uniqueidentifier` even though it's handled as `Guid`.** The switch runs before the set lookup, so `Guid` wins. The set entry is dead but harmless.
 
+**The PostgreSQL writer does not use `SafeKeyLiteral.ToLiteralExpression`.** The other three engines call it to pick the literal call for a column; PostgreSQL uses its own `Postgres/PostgresLiteral.cs` instead, because PostgreSQL disagrees with them on two types — a boolean is `TRUE`/`FALSE` rather than `1`/`0`, and a `Guid` carries an explicit `::uuid` cast because PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it. `SafeKeyLiteral.ToLiteralExpression` still handles the `Postgres` value of `DatabaseEngine` for the shared writers, but the PostgreSQL writer has moved off it.
+
 ---
 
 ## Related packages

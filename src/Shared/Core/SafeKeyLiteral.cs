@@ -72,37 +72,4 @@ internal static class SafeKeyLiteral
         // A reference type holds null without the type saying so.
         return ReferenceTypes.Contains(rowType);
     }
-
-    /// <summary>
-    /// Builds the expression that renders the value of the given expression as a SQL literal.
-    /// </summary>
-    /// <param name="expression">The expression that reads the value, e.g. <c>item.Id</c>.</param>
-    /// <param name="clrType">The CLR type of the column the expression reads.</param>
-    /// <param name="engine">The database engine the statement is written for.</param>
-    /// <returns>The generated C# expression, e.g. <c>SqlLiteral.ToLiteral(item.Id)</c>.</returns>
-    /// <remarks>
-    /// A boolean is rendered with <c>SqlLiteral.ToLiteralBool</c> on PostgreSQL and with
-    /// <c>SqlLiteral.ToLiteralInt</c> on the other engines. PostgreSQL has a real boolean type
-    /// and rejects an integer, while Oracle cannot store TRUE or FALSE in a column.
-    /// </remarks>
-    public static string ToLiteralExpression(string expression, string clrType, DatabaseEngine engine)
-    {
-        if (IsBoolean(clrType))
-        {
-            return engine == DatabaseEngine.Postgres
-                ? $"SqlLiteral.ToLiteralBool({expression})"
-                : $"SqlLiteral.ToLiteralInt({expression})";
-        }
-
-        return $"SqlLiteral.ToLiteral({expression})";
-    }
-
-    /// <summary>
-    /// True when the given CLR type is a boolean.
-    /// </summary>
-    /// <param name="clrType">The CLR type of the column. The nullable form is accepted as well.</param>
-    /// <returns>True when the type is a boolean.</returns>
-    private static bool IsBoolean(string clrType)
-        => !string.IsNullOrEmpty(clrType)
-            && clrType.TrimEnd('?') == "bool";
 }

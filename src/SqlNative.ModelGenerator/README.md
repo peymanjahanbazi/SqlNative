@@ -370,6 +370,17 @@ var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
 
 PostgreSQL has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way and cannot store `TRUE` or `FALSE` in a column.
 
+**A GUID is rendered with a cast on PostgreSQL.** PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it, so the generator writes the cast:
+
+| Engine | Generated call | SQL |
+| --- | --- | --- |
+| `mssql` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `mysql` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `oracle` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `postgresql` | `SqlLiteral.ToLiteralUuid(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid` |
+
+The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The cast is harmless in the places where the target column supplies the type, so it is written for every `uuid` column.
+
 The generated insert reads:
 
 ```csharp

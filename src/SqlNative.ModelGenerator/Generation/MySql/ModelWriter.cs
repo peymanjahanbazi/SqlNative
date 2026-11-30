@@ -287,7 +287,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is rendered
                     // as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"            keys.Add({SafeKeyLiteral.ToLiteralExpression($"item.{primaryKeys[0].RowName}", primaryKeys[0].ClrType, DatabaseEngine.MySql)});");
+                    builder.AppendLine($"            keys.Add(ToLiteral(item.{primaryKeys[0].RowName}));");
                 }
                 else
                 {
@@ -442,7 +442,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is written
                     // into the predicate as a literal instead of being sent as a parameter.
-                    builder.AppendLine($"                var loaded = await SelectAsync(t => $\"{{t.{pkStructure}}} = {{(skipPrimaryKey ? \"LAST_INSERT_ID()\" : {SafeKeyLiteral.ToLiteralExpression($"item.{pkColumn.RowName}", pkColumn.ClrType, DatabaseEngine.MySql)})}}\", null, ct).ConfigureAwait(false);");
+                    builder.AppendLine($"                var loaded = await SelectAsync(t => $\"{{t.{pkStructure}}} = {{(skipPrimaryKey ? \"LAST_INSERT_ID()\" : ToLiteral(item.{pkColumn.RowName}))}}\", null, ct).ConfigureAwait(false);");
                 }
                 else
                 {
@@ -575,7 +575,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                         {
                             // The key type cannot carry user supplied text, so the value is
                             // written into the condition as a literal.
-                            builder.AppendLine($"                reloadParts.Add({SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
+                            builder.AppendLine($"                reloadParts.Add(ToLiteral(item.{key.RowName}));");
                         }
                         else
                         {
@@ -596,7 +596,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                             {
                                 // The key type cannot carry user supplied text, so the value is
                                 // written into the condition as a literal.
-                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + {SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
+                                builder.AppendLine($"                conditions.Add({keyText} + \" = \" + ToLiteral(item.{key.RowName}));");
                             }
                             else
                             {
@@ -711,7 +711,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                 {
                     // The key type cannot carry user supplied text, so the value is
                     // written into the condition as a literal.
-                    builder.AppendLine($"                reloadParts.Add({SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
+                    builder.AppendLine($"                reloadParts.Add(ToLiteral(item.{key.RowName}));");
                 }
                 else
                 {
@@ -732,7 +732,7 @@ internal sealed class MySqlModelWriter : IModelWriter
                     {
                         // The key type cannot carry user supplied text, so the value is
                         // written into the condition as a literal.
-                        builder.AppendLine($"                conditions.Add({keyText} + \" = \" + {SafeKeyLiteral.ToLiteralExpression($"item.{key.RowName}", key.ClrType, DatabaseEngine.MySql)});");
+                        builder.AppendLine($"                conditions.Add({keyText} + \" = \" + ToLiteral(item.{key.RowName}));");
                     }
                     else
                     {

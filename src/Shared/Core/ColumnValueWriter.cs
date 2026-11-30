@@ -78,7 +78,7 @@ internal static class ColumnValueWriter
     {
         if (isSafe && useLiteralWhenNotNull)
         {
-            builder.AppendLine($"{indent}{placeholdersVariable}.Add({SafeKeyLiteral.ToLiteralExpression(valueExpression, clrType, engine)});");
+            builder.AppendLine($"{indent}{placeholdersVariable}.Add(ToLiteral({valueExpression}));");
             return;
         }
 
