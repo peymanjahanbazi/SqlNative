@@ -554,8 +554,9 @@ var rows = ctx.Select<Countries, Users>((c, u) => new SelectModel
 | Parameter prefix | `@p1` | `@p1` | `@p1` | `:p1` |
 | Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | `RETURNING *` |
 | `bigint` maps to | `long` | `long` | `long` | `decimal` (`NUMBER`) |
+| `clob` maps to | `string` | `string` | `string` | `string` |
 
-`MySqlTableStructure` has no `Schema` property because MySQL has no schemas — a table belongs to the connected database. Oracle's `NUMBER` maps to `decimal` rather than `long`, because Oracle's `NUMBER` is exact and unconstrained; a `long` mapping would silently truncate large values.
+`MySqlTableStructure` has no `Schema` property because MySQL has no schemas — a table belongs to the connected database. Oracle's `NUMBER` maps to `decimal` rather than `long`, because Oracle's `NUMBER` is exact and unconstrained; a `long` mapping would silently truncate large values. An Oracle `CLOB` or `NCLOB` maps to a plain `string`, so the row property is a `string` and the reader is a `reader.GetString(...)` call.
 
 ---
 

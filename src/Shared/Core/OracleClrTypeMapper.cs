@@ -58,10 +58,10 @@ internal static class OracleClrTypeMapper
             // matching CLR floating point type instead of decimal.
             "binary_float" => "float",
             "binary_double" => "double",
-            // A large character column is read through its OracleClob value, because the
-            // provider returns the raw bytes of the lob when it is asked for a string.
-            // The marker type below is a string in the row, but it has its own reader.
-            "clob" or "nclob" => "OracleClob",            "varchar2" or "nvarchar2" or "char" or "nchar" or "long" or "xmltype" or "xml" => "string",
+            // A large character column is a string in the row. The lob is read as a
+            // string, so it carries no marker type of its own.
+            "clob" or "nclob" => "string",
+            "varchar2" or "nvarchar2" or "char" or "nchar" or "long" or "xmltype" or "xml" => "string",
             "date" or "timestamp" => "DateTime",
             "interval year" or "interval day" => "TimeSpan",
             "interval" => "TimeSpan",
@@ -90,10 +90,6 @@ internal static class OracleClrTypeMapper
         var type = clrType.TrimEnd('?');
         return type switch
         {
-            // A large character column holds an OracleClob, whose Value carries the
-            // text. The provider hands out the raw bytes of the lob when it is asked
-            // for a string, so the value is read from the lob itself.
-            "OracleClob" => $"reader.GetString({ordinal})",
             "string" => $"reader.GetString({ordinal})",
             "bool" => $"Convert.ToBoolean(reader.GetValue({ordinal}))",
             "byte" => $"Convert.ToByte(reader.GetValue({ordinal}))",

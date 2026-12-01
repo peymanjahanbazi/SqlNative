@@ -147,7 +147,7 @@ internal sealed class OracleModelWriter : IModelWriter
             var attribute = NeedsColumnAttribute(column)
                 ? $"[SqlNativeColumn({helper.EscapeCsStringLiteral(column.Column.Name)})] "
                 : string.Empty;
-            var initializer = SqlNative.Core.ClrTypeMapper.IsReferenceType(column.ClrType) ? " = null!;" : string.Empty;
+            var initializer = OracleClrTypeMapper.IsReferenceType(column.ClrType) ? " = null!;" : string.Empty;
             builder.AppendLine($"    {attribute}public {column.RowType} {column.RowName} {{ get; set; }}{initializer}");
         }
 
@@ -196,7 +196,7 @@ internal sealed class OracleModelWriter : IModelWriter
         for (var i = 0; i < columns.Count; i++)
         {
             var ordinal = "orders[" + i + "]";
-            var value = SqlNative.Core.ClrTypeMapper.GetReaderExpression(columns[i].ClrType, ordinal);
+            var value = OracleClrTypeMapper.GetReaderExpression(columns[i].ClrType, ordinal);
             builder.AppendLine($"        if ({ordinal} != -1 && !reader.IsDBNull({ordinal})) {columns[i].RowName} = {value};");
         }
 
@@ -787,7 +787,7 @@ internal sealed class OracleModelWriter : IModelWriter
             for (var i = 0; i < primaryKeys.Count; i++)
             {
                 var key = primaryKeys[i];
-                var condition = SqlNative.Core.ClrTypeMapper.IsReferenceType(key.ClrType)
+                var condition = OracleClrTypeMapper.IsReferenceType(key.ClrType)
                     ? $"item.{key.RowName} != null"
                     : $"item.{key.RowName} != default";
                 var end = i == primaryKeys.Count - 1 ? ";" : string.Empty;
