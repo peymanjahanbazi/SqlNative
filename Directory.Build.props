@@ -9,7 +9,6 @@
         <Copyright>Copyright © $([System.DateTime]::Now.Year) Peyman Jahanbazi</Copyright>
         <PackageProjectUrl>https://github.com/peymanjahanbazi/SqlNative</PackageProjectUrl>
         <PackageLicenseExpression>MIT</PackageLicenseExpression>
-        <PackageProjectUrl>https://github.com/peymanjahanbazi/SqlNative</PackageProjectUrl>
         <RepositoryUrl>https://github.com/peymanjahanbazi/SqlNative</RepositoryUrl>
         <RepositoryType>git</RepositoryType>
         <PublishRepositoryUrl>true</PublishRepositoryUrl>
