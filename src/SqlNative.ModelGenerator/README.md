@@ -99,6 +99,18 @@ sqlnative-gen \
 
 Writes `Shop.Models.Orders` — Oracle tables are **not** schema-prefixed in the class name — plus `OrdersRow`, `OrdersRepository` and `Sch1Context`. The table class extends `OracleTableStructure`. Oracle is the one dialect that uses `:p1`-style parameter names instead of `@p1`, and it reads only the tables owned by the connected user.
 
+The batch update is a `MERGE`, because Oracle has neither `UPDATE … JOIN` nor `UPDATE … FROM`:
+
+```sql
+MERGE INTO <table> <alias>
+USING (<source>) t2
+ON (<alias>.<key> = t2.<key>)
+WHEN MATCHED THEN
+UPDATE SET <alias>.<col> = t2.<col>
+```
+
+The source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL` — Oracle rejects a select without a `FROM` clause. A `MERGE` cannot return the rows it updated, so the reload after an update is a second `SELECT`.
+
 ---
 
 ## CLI reference
@@ -336,10 +348,12 @@ both paths run the same code.
 | --- | --- |
 | `mssql` | `OUTPUT INSERTED.*` on the `INSERT`/`UPDATE` itself. |
 | `postgresql` | `RETURNING *` on the `INSERT`/`UPDATE` itself. |
-| `oracle` | `RETURNING *` on the `INSERT`/`UPDATE` itself. |
+| `oracle` | A second `SELECT … WHERE {t.Id} IN (…)` on the `UPDATE`; a re-`SELECT` on `<key>.currval` on the `INSERT`. |
 | `mysql` | A second `SELECT … WHERE {t.Id} = LAST_INSERT_ID()`. |
 
 MySQL is the outlier because it has no `RETURNING` equivalent — so a MySQL `InsertAsync(..., LoadRecord)` is **two** round trips, not one. A table with an auto-increment key keeps that behaviour for the reload path, because `LAST_INSERT_ID()` identifies one row at a time; the path that does not reload the rows uses one multi-row `INSERT` instead of one statement per row.
+
+Oracle's `UPDATE` reload is a second round trip for the same reason: the batch update is a `MERGE`, and a `MERGE` cannot return the rows it updated.
 
 On MySQL, the `SkipPrimaryKey` flag is honoured on both paths. When the key is **not** skipped (`OperationOptions.None` and `OperationOptions.LoadRecord`), the key column is part of the `INSERT` and the row is re-read by that supplied key; when it **is** skipped (`OperationOptions.SkipPrimaryKey` and `OperationOptions.LoadAndSkip`), the key is left out and the row is re-read by `LAST_INSERT_ID()`.
 
@@ -552,7 +566,7 @@ var rows = ctx.Select<Countries, Users>((c, u) => new SelectModel
 | Schema in class name | Yes (`DboEmp`) | n/a | Yes (`PublicEmp`) | No (`Newtable`) |
 | Quoting | `[Name]` | `` `Name` `` | `"Name"` | `"Name"` |
 | Parameter prefix | `@p1` | `@p1` | `@p1` | `:p1` |
-| Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | `RETURNING *` |
+| Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | re-`SELECT` on `<key>.currval` |
 | `bigint` maps to | `long` | `long` | `long` | `decimal` (`NUMBER`) |
 | `clob` maps to | `string` | `string` | `string` | `string` |
 
@@ -562,17 +576,17 @@ var rows = ctx.Select<Countries, Users>((c, u) => new SelectModel
 
 ## Known issues
 
-Three defects in the generator as it stands. All are in generated output, not in the core package, and all are worth fixing before you rely on generated code.
-
-**1. The generated context class does not compile.** All four context writers emit
+**1. The generated context class does not compile.** — **Fixed.** All four context writers now emit
 
 ```csharp
-public partial class ShopContext : DefaultContext
+public partial class ShopContext : SqlNativeContext
 ```
 
-but no `DefaultContext` type exists anywhere in the solution — the base class is `SqlNativeContext`. Every freshly generated context fails with `CS0246: The type or namespace name 'DefaultContext' could not be found`. The checked-in samples in `SqlNative.ConsoleTest` derive from `SqlNativeContext`, so they predate this or were corrected by hand. **One-word fix in four files.**
+The base class is `SqlNativeContext`; there is no `DefaultContext` type anywhere in the solution.
 
-**2. Batch update emits MySQL syntax for three of four engines.** The `Update(List<row>)` path generates
+**2. Batch update emits MySQL syntax for three of four engines.** — **Fixed for SQL Server, PostgreSQL and Oracle.**
+
+The `Update(List<row>)` path used to generate
 
 ```sql
 UPDATE <table> JOIN (<source>) t2 ON <table>.Id = t2.Id SET <table>.Col = t2.Col
@@ -580,7 +594,7 @@ UPDATE <table> JOIN (<source>) t2 ON <table>.Id = t2.Id SET <table>.Col = t2.Col
 
 `UPDATE … JOIN` is MySQL-only. SQL Server wants `UPDATE t SET … FROM t JOIN (…), PostgreSQL wants `UPDATE t SET … FROM (…) t2 WHERE …`, and Oracle wants `MERGE INTO t USING (…) t2 ON … WHEN MATCHED THEN UPDATE SET …`. Only the MySQL writer's `INNER JOIN` is valid MySQL, and the derived table it joins (a chain of `SELECT … UNION ALL SELECT …`) is compatible with MySQL 5.7 — no `ROW(…)` constructor is used anymore.
 
-The SQL Server writer has been fixed and now emits the T-SQL form, with the `OUTPUT` clause between `SET` and `FROM` as the dialect requires:
+The SQL Server writer now emits the T-SQL form, with the `OUTPUT` clause between `SET` and `FROM` as the dialect requires:
 
 ```sql
 UPDATE <alias> SET <alias>.<col> = t2.<col> OUTPUT INSERTED.*
@@ -588,9 +602,21 @@ FROM <table> AS <alias>
 INNER JOIN (<source>) AS t2 ON <alias>.<key> = t2.<key>
 ```
 
-PostgreSQL and Oracle still emit the MySQL syntax described above.
+The PostgreSQL writer emits `UPDATE <table> SET … FROM (<source>) AS t2 WHERE …`.
 
-**3. MySQL batch insert needs MySQL 8.0.19+.** Same reason — the `VALUES ROW(…)` derived-table form. On older servers, use the `Update(List<row>)` path or issue the inserts yourself.
+The Oracle writer emits the `MERGE` form:
+
+```sql
+MERGE INTO <table> <alias>
+USING (<source>) t2
+ON (<alias>.<key> = t2.<key>)
+WHEN MATCHED THEN
+UPDATE SET <alias>.<col> = t2.<col>
+```
+
+Oracle has no `UPDATE … JOIN` and no `UPDATE … FROM`, and a `MERGE` cannot return the rows it updated, so the Oracle reload is a second `SELECT` — the same shape the MySQL writer uses. The Oracle source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL`, because Oracle rejects a select without a `FROM` clause.
+
+**3. MySQL batch insert needs MySQL 8.0.19+.** — **Fixed.** The `VALUES ROW(…)` derived-table form is gone; the derived table is built with `UNION ALL`, so the generated insert also runs on MySQL 5.7.
 
 ---
 

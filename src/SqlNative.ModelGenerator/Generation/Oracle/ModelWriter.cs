@@ -674,6 +674,12 @@ internal sealed class OracleModelWriter : IModelWriter
     /// <c>UpdateAsync(List&lt;Row&gt;)</c>. The whole list is sent in a single statement,
     /// so the caller is responsible for splitting it into chunks the database accepts.
     /// </summary>
+    /// <remarks>
+    /// Oracle has no <c>UPDATE … JOIN</c> and no <c>UPDATE … FROM</c>, so the update is written
+    /// as a <c>MERGE</c>: the target table is joined against a derived table that holds the new
+    /// values of every row, and the <c>WHEN MATCHED</c> branch performs the assignment. The
+    /// reload is a second statement, because <c>MERGE</c> cannot return the updated rows.
+    /// </remarks>
     private static void WriteUpdateRowsBody(
         StringBuilder builder,
         string className,
@@ -702,37 +708,156 @@ internal sealed class OracleModelWriter : IModelWriter
         builder.AppendLine("        var selects = new List<string>();");
         builder.AppendLine("        var index = 1;");
         builder.AppendLine();
-        UpdateSourceWriter.WriteRowLoop(
+        OracleUpdateSourceWriter.WriteRowLoop(
             builder,
             columnAliases,
             sourceColumns.Select(c => c.RowName).ToArray(),
             sourceColumns.Select(c => c.RowType).ToArray(),
             sourceColumns.Select(c => c.ClrType).ToArray(),
-            ":p",
-            DatabaseEngine.Oracle);
+            ":p");
         builder.AppendLine();
-        builder.AppendLine("        var source = string.Join(\" UNION ALL \", selects);");
+        builder.AppendLine("        var sourceRows = string.Join(\" UNION ALL \", selects);");
         builder.AppendLine();
-        builder.AppendLine("        var query = Context.BuildQuery<" + className + ">((q, e) => q");
-        builder.AppendLine("            .Append($\"UPDATE {e}\")");
-        builder.AppendLine("            .Append($\"JOIN ({source}) t2 ON " + onClause + "\")");
-        builder.AppendLine("            .Append($\"SET " + string.Join(", ", setParts) + "\")");
+        builder.AppendLine("        var affected = await Context.BuildQuery<" + className + ">((q, e) => q");
+        builder.AppendLine("            .Append($\"MERGE INTO {e}\")");
+        builder.AppendLine("            .Append($\"USING (\" + sourceRows + \") t2\")");
+        builder.AppendLine("            .Append($\"ON (" + onClause + ")\")");
+        builder.AppendLine("            .Append(\"WHEN MATCHED THEN\")");
+        builder.AppendLine("            .Append($\"UPDATE SET " + string.Join(", ", setParts) + "\")");
         builder.AppendLine("            .AddParameters(parameters)");
-        builder.AppendLine("            );");
+        builder.AppendLine("            ).ExecuteNonQueryAsync(ct).ConfigureAwait(false);");
         builder.AppendLine();
-        builder.AppendLine("        if (reload)");
+        builder.AppendLine("        if (!reload)");
         builder.AppendLine("        {");
-        builder.AppendLine("            var loaded = await query.Append(\" RETURNING *\").ExecuteAsync<" + rowClassName + ">(ct).ConfigureAwait(false);");
-        builder.AppendLine("            for (var i = 0; i < rows.Count && i < loaded.Count; i++)");
-        builder.AppendLine("            {");
-        builder.AppendLine("                var source2 = loaded[i];");
-        builder.AppendLine("                var item = rows[i];");
-        WriteFieldCopies(builder, "item", "source2", columns);
-        builder.AppendLine("            }");
-        builder.AppendLine("            return loaded.Count;");
+        builder.AppendLine("            return affected;");
         builder.AppendLine("        }");
         builder.AppendLine();
-        builder.AppendLine("        return await query.ExecuteNonQueryAsync(ct).ConfigureAwait(false);");
+        WriteUpdateReload(builder, className, rowClassName, primaryKeys, helper, columns);
+    }
+
+    /// <summary>
+    /// Writes the reload part of the multi-row update used by
+    /// <c>UpdateAsync(List&lt;Row&gt;)</c>. A <c>MERGE</c> cannot return the rows it updated, so
+    /// the updated rows are read back with a second statement and copied onto the input rows.
+    /// </summary>
+    private static void WriteUpdateReload(
+        StringBuilder builder,
+        string className,
+        string rowClassName,
+        IReadOnlyList<ColumnModel> primaryKeys,
+        IModelIdentifierHelper helper,
+        IReadOnlyList<ColumnModel> columns)
+    {
+        var pkStructure = primaryKeys[0].StructureName;
+
+        // The parameter counter is only needed when at least one key is sent as a parameter.
+        var needsReloadParameters = primaryKeys.Any(k => !SafeKeyLiteral.IsSafe(k.ClrType));
+
+        builder.AppendLine("        var reloadParameters = new Dictionary<string, object?>();");
+        builder.AppendLine("        var reloadParts = new List<string>();");
+        if (needsReloadParameters)
+        {
+            builder.AppendLine("        var reloadIndex = 1;");
+        }
+        builder.AppendLine("        foreach (var item in rows)");
+        builder.AppendLine("        {");
+        if (primaryKeys.Count == 1)
+        {
+            var key = primaryKeys[0];
+            if (SafeKeyLiteral.IsSafe(key.ClrType))
+            {
+                // The key type cannot carry user supplied text, so the value is
+                // written into the condition as a literal.
+                builder.AppendLine($"                reloadParts.Add(ToLiteral(item.{key.RowName}));");
+            }
+            else
+            {
+                builder.AppendLine("                var p = \":p\" + reloadIndex++;");
+                builder.AppendLine($"                reloadParameters[p] = item.{key.RowName};");
+                builder.AppendLine("                reloadParts.Add(p);");
+            }
+        }
+        else
+        {
+            builder.AppendLine("                var conditions = new List<string>();");
+            var usesParameters = primaryKeys.Any(k => !SafeKeyLiteral.IsSafe(k.ClrType));
+            if (usesParameters)
+            {
+                builder.AppendLine("                var conditionIndex = 0;");
+            }
+            foreach (var key in primaryKeys)
+            {
+                var quotedKeyName = QuoteIdentifier(key.Column.Name, helper);
+                var keyText = $"\"{quotedKeyName.Replace("\"", "\\\"")}\"";
+                if (SafeKeyLiteral.IsSafe(key.ClrType))
+                {
+                    // The key type cannot carry user supplied text, so the value is
+                    // written into the condition as a literal.
+                    builder.AppendLine($"                conditions.Add({keyText} + \" = \" + ToLiteral(item.{key.RowName}));");
+                }
+                else
+                {
+                    builder.AppendLine($"                var p{key.StructureName} = \":p\" + (reloadIndex + conditionIndex++);");
+                    builder.AppendLine($"                reloadParameters[p{key.StructureName}] = item.{key.RowName};");
+                    builder.AppendLine($"                conditions.Add({keyText} + \" = \" + p{key.StructureName});");
+                }
+            }
+            if (usesParameters)
+            {
+                builder.AppendLine("                reloadIndex += conditionIndex;");
+            }
+            builder.AppendLine("                reloadParts.Add(\"(\" + string.Join(\" AND \", conditions) + \")\");");
+        }
+        builder.AppendLine("        }");
+        builder.AppendLine();
+        builder.AppendLine($"        var loaded = await Context.BuildQuery<{className}>((q, e) => q");
+        builder.AppendLine("            .Append($\"SELECT {e.Star}\")");
+        builder.AppendLine("            .Append($\"FROM {e}\")");
+        if (primaryKeys.Count == 1)
+        {
+            builder.AppendLine($"            .Append($\"WHERE {{e.{pkStructure}}} IN (\" + string.Join(\", \", reloadParts) + \")\")");
+        }
+        else
+        {
+            builder.AppendLine("            .Append($\"WHERE \" + string.Join(\" OR \", reloadParts))");
+        }
+        builder.AppendLine("            .AddParameters(reloadParameters)");
+        builder.AppendLine($"        ).ExecuteAsync<{rowClassName}>(ct).ConfigureAwait(false);");
+        builder.AppendLine();
+        var isSingleKey = primaryKeys.Count == 1;
+        var keyType = isSingleKey ? primaryKeys[0].ClrType : string.Join(", ", primaryKeys.Select(k => k.ClrType));
+        var itemKey = string.Join(", ", primaryKeys.Select(k => "item." + k.RowName));
+        var srcKey = string.Join(", ", primaryKeys.Select(k => "src." + k.RowName));
+        if (isSingleKey)
+        {
+            builder.AppendLine($"        var byKey = new Dictionary<{keyType}, {rowClassName}>(rows.Count);");
+            builder.AppendLine("        foreach (var src in loaded)");
+            builder.AppendLine("        {");
+            builder.AppendLine($"            byKey[src.{primaryKeys[0].RowName}] = src;");
+            builder.AppendLine("        }");
+            builder.AppendLine();
+            builder.AppendLine("        foreach (var item in rows)");
+            builder.AppendLine("        {");
+            builder.AppendLine($"            if (byKey.TryGetValue(item.{primaryKeys[0].RowName}, out var source))");
+        }
+        else
+        {
+            builder.AppendLine($"        var byKey = new Dictionary<({keyType}), {rowClassName}>(rows.Count);");
+            builder.AppendLine("        foreach (var src in loaded)");
+            builder.AppendLine("        {");
+            builder.AppendLine($"            byKey[({srcKey})] = src;");
+            builder.AppendLine("        }");
+            builder.AppendLine();
+            builder.AppendLine("        foreach (var item in rows)");
+            builder.AppendLine("        {");
+            builder.AppendLine($"            if (byKey.TryGetValue(({itemKey}), out var source))");
+        }
+        builder.AppendLine("            {");
+        WriteFieldCopies(builder, "item", "source", columns);
+        builder.AppendLine("            }");
+        builder.AppendLine("        }");
+        builder.AppendLine();
+        builder.AppendLine("        return affected;");
     }
 
     private static string QuoteIdentifier(string name, IModelIdentifierHelper helper)
