@@ -57,15 +57,15 @@ internal sealed class PostgresModelWriter : IModelWriter
         builder.AppendLine("using System.Threading.Tasks;");
         builder.AppendLine("using SqlNative;");
         builder.AppendLine();
-        builder.AppendLine($"namespace {packageNamespace};");
-        builder.AppendLine();
 
-        WriteStructure(builder, table, className, columns, helper);
-        builder.AppendLine();
-        WriteRow(builder, rowClassName, columns, helper);
-        builder.AppendLine();
-        WriteEntity(builder, className, repositoryClassName, rowClassName, contextName, columns, primaryKeys, helper);
+        var body = new StringBuilder();
+        WriteStructure(body, table, className, columns, helper);
+        body.AppendLine();
+        WriteRow(body, rowClassName, columns, helper);
+        body.AppendLine();
+        WriteEntity(body, className, repositoryClassName, rowClassName, contextName, columns, primaryKeys, helper);
 
+        NamespaceWriter.WriteNamespace(builder, packageNamespace, body.ToString());
         return builder.ToString();
     }
 

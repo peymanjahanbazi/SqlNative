@@ -12,22 +12,24 @@ internal sealed class MySqlContextWriter : IContextWriter
         var builder = new StringBuilder();
         builder.AppendLine("using SqlNative;");
         builder.AppendLine();
-        builder.AppendLine($"namespace {packageNamespace};");
-        builder.AppendLine();
-        builder.AppendLine($"public partial class {contextName} : SqlNativeContext");
-        builder.AppendLine("{");
+
+        var body = new StringBuilder();
+        body.AppendLine($"public partial class {contextName} : SqlNativeContext");
+        body.AppendLine("{");
 
         foreach (var (className, repositoryClassName) in tables)
         {
             var propertyName = className == contextName ? className + "Table" : className;
             var fieldName = "_" + propertyName;
-            builder.AppendLine($"    private {repositoryClassName}? {fieldName};");
-            builder.AppendLine();
-            builder.AppendLine($"    public {repositoryClassName} {propertyName} => {fieldName} ??= new(this);");
-            builder.AppendLine();
+            body.AppendLine($"    private {repositoryClassName}? {fieldName};");
+            body.AppendLine();
+            body.AppendLine($"    public {repositoryClassName} {propertyName} => {fieldName} ??= new(this);");
+            body.AppendLine();
         }
 
-        builder.AppendLine("}");
+        body.AppendLine("}");
+
+        NamespaceWriter.WriteNamespace(builder, packageNamespace, body.ToString());
         return builder.ToString();
     }
 }

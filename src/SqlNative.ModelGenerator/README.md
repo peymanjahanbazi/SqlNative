@@ -183,6 +183,20 @@ Models/
 
 All three classes for a table live in one file, named after the table class. The generator overwrites existing files without prompting.
 
+Every generated file uses a **block-scoped** namespace, not the file-scoped form, so the types sit one level inside the namespace block:
+
+```csharp
+namespace Shop.Models
+{
+    public partial class Countries : MySqlTableStructure
+    {
+        // …
+    }
+}
+```
+
+The namespace itself is the `--package` value, and it is the same in every file of a run.
+
 ---
 
 ## Naming rules
