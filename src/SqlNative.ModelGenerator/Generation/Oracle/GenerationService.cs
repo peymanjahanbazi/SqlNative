@@ -38,6 +38,12 @@ internal sealed class OracleGenerationService : IGenerationService
                 $"The context name '{contextName}' conflicts with a generated table class name in namespace '{options.Package}'. Choose another name with --context.");
         }
 
+        if (string.Equals(contextName, _contextWriter.BaseClassName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"The context name '{contextName}' conflicts with the base class it derives from. Choose another name with --context.");
+        }
+
         var usedRepositoryClassNames = new HashSet<string>(usedClassNames, StringComparer.Ordinal);
         var generated = new (string ClassName, string RepositoryClassName)[tables.Length];
         for (var i = 0; i < tables.Length; i++)

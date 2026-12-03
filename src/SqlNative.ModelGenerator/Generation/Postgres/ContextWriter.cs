@@ -4,6 +4,9 @@ namespace SqlNative.ModelGenerator.Generation.Postgres;
 
 internal sealed class PostgresContextWriter : IContextWriter
 {
+    /// <inheritdoc />
+    public string BaseClassName => "PostgresContext";
+
     public string Generate(
         IReadOnlyList<(string ClassName, string RepositoryClassName)> tables,
         string contextName,
@@ -14,7 +17,7 @@ internal sealed class PostgresContextWriter : IContextWriter
         builder.AppendLine();
 
         var body = new StringBuilder();
-        body.AppendLine($"public partial class {contextName} : SqlNativeContext");
+        body.AppendLine($"public partial class {contextName} : PostgresContext");
         body.AppendLine("{");
 
         foreach (var (className, repositoryClassName) in tables)

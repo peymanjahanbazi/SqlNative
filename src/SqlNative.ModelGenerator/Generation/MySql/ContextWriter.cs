@@ -4,6 +4,9 @@ namespace SqlNative.ModelGenerator.Generation.MySql;
 
 internal sealed class MySqlContextWriter : IContextWriter
 {
+    /// <inheritdoc />
+    public string BaseClassName => "MySqlContext";
+
     public string Generate(
         IReadOnlyList<(string ClassName, string RepositoryClassName)> tables,
         string contextName,
@@ -14,7 +17,7 @@ internal sealed class MySqlContextWriter : IContextWriter
         builder.AppendLine();
 
         var body = new StringBuilder();
-        body.AppendLine($"public partial class {contextName} : SqlNativeContext");
+        body.AppendLine($"public partial class {contextName} : MySqlContext");
         body.AppendLine("{");
 
         foreach (var (className, repositoryClassName) in tables)

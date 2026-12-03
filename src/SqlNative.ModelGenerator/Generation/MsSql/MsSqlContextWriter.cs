@@ -4,6 +4,9 @@ namespace SqlNative.ModelGenerator.Generation.MsSql;
 
 internal sealed class MsSqlContextWriter : IContextWriter
 {
+    /// <inheritdoc />
+    public string BaseClassName => "MsSqlContext";
+
     public string Generate(
         IReadOnlyList<(string ClassName, string RepositoryClassName)> tables,
         string contextName,
@@ -14,7 +17,7 @@ internal sealed class MsSqlContextWriter : IContextWriter
         builder.AppendLine();
 
         var body = new StringBuilder();
-        body.AppendLine($"public partial class {contextName} : SqlNativeContext");
+        body.AppendLine($"public partial class {contextName} : MsSqlContext");
         body.AppendLine("{");
 
         foreach (var (className, repositoryClassName) in tables)

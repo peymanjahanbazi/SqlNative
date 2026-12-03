@@ -246,7 +246,7 @@ public class Query
             }
             using var command = CreateCommand();
             using var reader = command.ExecuteReader();
-            QueryModelGenerator.Model(reader, className, ns ?? "", Path.Combine(dir, modelFileName));
+            QueryModelGenerator.Model(reader, className, ns ?? "", Path.Combine(dir, modelFileName), Engine);
         }
         catch (Exception ex)
         {

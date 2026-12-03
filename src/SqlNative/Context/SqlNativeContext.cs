@@ -9,6 +9,16 @@ namespace SqlNative;
 /// </summary>
 public abstract partial class SqlNativeContext : IDisposable, IAsyncDisposable
 {
+    /// <summary>
+    /// Gets the database engine this context speaks.
+    /// </summary>
+    /// <remarks>
+    /// The engine is fixed by the concrete base class — <see cref="MsSqlContext"/>,
+    /// <see cref="MySqlContext"/>, <see cref="PostgresContext"/> or
+    /// <see cref="OracleContext"/> — and is handed to every query the context builds. It decides
+    /// the parameter prefix and the identifier rules used when a row class is generated at
+    /// runtime.
+    /// </remarks>
     internal abstract DatabaseEngine Engine { get; }
 
     /// <summary>

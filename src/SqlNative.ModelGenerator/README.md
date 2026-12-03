@@ -58,7 +58,7 @@ sqlnative-gen \
   --context ShopContext
 ```
 
-Writes `Shop.Models.Countries`, `Shop.Models.CountriesRow`, `Shop.Models.CountriesRepository` and `Shop.Models.ShopContext`. The table class extends `MySqlTableStructure`; the row maps `Id` as `long` (from `bigint(20)`).
+Writes `Shop.Models.Countries`, `Shop.Models.CountriesRow`, `Shop.Models.CountriesRepository` and `Shop.Models.ShopContext`. The table class extends `MySqlTableStructure`; the row maps `Id` as `long` (from `bigint(20)`); the context extends `MySqlContext`.
 
 ### SQL Server
 
@@ -71,7 +71,7 @@ sqlnative-gen \
   --context ShopContext
 ```
 
-Writes `Shop.Models.DboOrders` (schema `dbo` + table `Orders`), `Shop.Models.DboOrdersRow`, `Shop.Models.DboOrdersRepository` and `Shop.Models.ShopContext`. The table class extends `MsSqlTableStructure`, carries a `Schema` property, and the row reload uses `OUTPUT INSERTED.*`.
+Writes `Shop.Models.DboOrders` (schema `dbo` + table `Orders`), `Shop.Models.DboOrdersRow`, `Shop.Models.DboOrdersRepository` and `Shop.Models.ShopContext`. The table class extends `MsSqlTableStructure`, carries a `Schema` property, and the row reload uses `OUTPUT INSERTED.*`; the context extends `MsSqlContext`.
 
 ### PostgreSQL
 
@@ -84,7 +84,7 @@ sqlnative-gen \
   --context ShopContext
 ```
 
-Writes `Shop.Models.PublicOrders` (schema `public` + table `Orders`), and the rest of the same four shapes. The table class extends `PostgresTableStructure`, quoted identifiers are `"Orders"`, and the row reload uses `RETURNING *`.
+Writes `Shop.Models.PublicOrders` (schema `public` + table `Orders`), and the rest of the same four shapes. The table class extends `PostgresTableStructure`, quoted identifiers are `"Orders"`, the row reload uses `RETURNING *`, and the context extends `PostgresContext`.
 
 ### Oracle
 
@@ -97,7 +97,7 @@ sqlnative-gen \
   --context Sch1Context
 ```
 
-Writes `Shop.Models.Orders` — Oracle tables are **not** schema-prefixed in the class name — plus `OrdersRow`, `OrdersRepository` and `Sch1Context`. The table class extends `OracleTableStructure`. Oracle is the one dialect that uses `:p1`-style parameter names instead of `@p1`, and it reads only the tables owned by the connected user.
+Writes `Shop.Models.Orders` — Oracle tables are **not** schema-prefixed in the class name — plus `OrdersRow`, `OrdersRepository` and `Sch1Context`. The table class extends `OracleTableStructure`, and the context extends `OracleContext`. Oracle is the one dialect that uses `:p1`-style parameter names instead of `@p1`, and it reads only the tables owned by the connected user.
 
 The batch update is a `MERGE`, because Oracle has neither `UPDATE … JOIN` nor `UPDATE … FROM`:
 
@@ -487,10 +487,10 @@ The generated code is verbose by design. There is no reflection and no runtime e
 
 ## The context class
 
-One context is generated for the whole database, in its own file named after it.
+One context is generated for the whole database, in its own file named after it. It derives from the **vendor specific** base class of its engine, not from `SqlNativeContext` directly:
 
 ```csharp
-public partial class FpprodContext : SqlNativeContext
+public partial class FpprodContext : MySqlContext
 {
     private CountriesRepository? _Countries;
 
@@ -502,16 +502,27 @@ public partial class FpprodContext : SqlNativeContext
 }
 ```
 
+| Engine | Base class |
+| --- | --- |
+| `mssql` | `MsSqlContext` |
+| `mysql` | `MySqlContext` |
+| `postgresql` | `PostgresContext` |
+| `oracle` | `OracleContext` |
+
+Each base class carries the engine it belongs to, and that engine drives the dialect behaviour of every query the context builds. The clearest example is the parameter prefix: a query built by an `OracleContext` binds its parameters as `:name`, while the other three bind them as `@name`. The engine also selects the identifier rules used when `Query.Model<T>()` writes a row class at runtime.
+
 **Members:**
 
 | Member | Purpose |
 | --- | --- |
-| `SqlNativeContext` base | Carries the `DbConnection`, the `Logger` and the `BuildQuery` overloads. |
+| Vendor base class | Derives from `SqlNativeContext` and fixes the engine. Carries the `DbConnection`, the `Logger` and the `BuildQuery` overloads. |
 | `_X` field | Backing field, lazily initialised. |
 | `X` property | `??= new(this)` — one repository instance per context, created on first access. Handlers that never touch a table never allocate its repository. |
 | `this` | Passes the context into the repository, which is how every write reaches the database. |
 
 The property name is the table class name, so it lines up with the generated class you can `using` at the top of the file. If a table class happens to share the context's name, the property gets a `Table` suffix.
+
+> The generated context name must not collide with the base class it derives from. A database named `mysql` would produce `MysqlContext`, and `--context MySqlContext` would collide outright — generation fails with a clear message, and you pick a different name with `--context`.
 
 Repositories are constructed once per context, and the context is scoped per request — so **the context is not thread-safe**, and one context belongs to one request. For ASP.NET Core, register it with [`SqlNative.AspNetCore`](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative.AspNetCore/README.md):
 
@@ -559,6 +570,7 @@ var rows = ctx.BuildQuery<Countries, Users>((q, c, u) => q
 | Table base | `MsSqlTableStructure` | `MySqlTableStructure` | `PostgresTableStructure` | `OracleTableStructure` |
 | Column class | `MsSqlColumn` | `MySqlColumn` | `PostgresColumn` | `OracleColumn` |
 | Repository base | `TableRepositoryMsSql` | `TableRepositoryMySql` | `TableRepositoryPostgres` | `TableRepositoryOracle` |
+| Context base | `MsSqlContext` | `MySqlContext` | `PostgresContext` | `OracleContext` |
 | `Schema` property | Yes | No | Yes | Yes |
 | Schema in class name | Yes (`DboEmp`) | n/a | Yes (`PublicEmp`) | No (`Newtable`) |
 | Quoting | `[Name]` | `` `Name` `` | `"Name"` | `"Name"` |
@@ -584,7 +596,7 @@ var rows = ctx.BuildQuery<Countries, Users>((q, c, u) => q
 
 There are none outstanding. The defects that used to be listed here have been fixed:
 
-- **The generated context class compiled against a non-existent base.** All four context writers now emit `: SqlNativeContext`, and there is no `DefaultContext` type anywhere in the solution.
+- **The generated context class compiled against a non-existent base.** All four context writers now emit a real base class — the vendor specific one for the engine — and there is no `DefaultContext` type anywhere in the solution.
 - **The batch update emitted MySQL syntax for three of the four engines.** Each dialect now emits its own form — see [Dialect differences](#dialect-differences).
 - **The MySQL batch insert needed MySQL 8.0.19+.** The `VALUES ROW(…)` derived-table form is gone; the derived table is built with `UNION ALL`, so the generated insert also runs on MySQL 5.7.
 

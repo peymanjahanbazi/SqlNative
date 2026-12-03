@@ -236,6 +236,8 @@ Two consumers inside the toolkit, each compiling its own copy:
 
 **`Query.Model<T>()`** in the core package. When you run a query and ask it to write a `QueryResult` class from the result set, it picks an identifier helper from the `DatabaseEngine` to decide property names, and uses it to escape column names into `[SqlNativeColumn]` attributes and `GetOrdinal` calls. It also handles repeated column names in a join by emitting `QueryResult.OrdinalN(reader, "Name", 1)` for the second and subsequent occurrences.
 
+The engine comes from the context the query was built by: `MsSqlContext`, `MySqlContext`, `PostgresContext` and `OracleContext` each fix it, and the context passes it to the query. A context that derives from `SqlNativeContext` directly has no engine, so the runtime generator falls back to MySQL's rules.
+
 **`SqlNative.ModelGenerator`** calls all four mappers to type every column of a live schema, and all four helpers to name every generated class. Keeping the rules in one shared place is what stops the generated output from drifting away from the runtime naming.
 
 ---

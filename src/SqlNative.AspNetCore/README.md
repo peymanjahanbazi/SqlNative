@@ -37,12 +37,14 @@ Targets `net6.0`, `net8.0`, `net9.0` and `net10.0`, and requires the `Microsoft.
 ```csharp
 using SqlNative;
 
-public class BooksContext : SqlNativeContext
+public class BooksContext : MySqlContext
 {
     private BooksRepository books;
     public BooksRepository Books => books ??= new(this);
 }
 ```
+
+Derive from the vendor specific context base class that matches your engine — `MsSqlContext`, `MySqlContext`, `PostgresContext` or `OracleContext`. Each one fixes the dialect the context speaks.
 
 **2. Register it.**
 
@@ -81,6 +83,8 @@ public class HelloController(BooksContext ctx) : ControllerBase
 ```
 
 The generic parameters are your context type and your provider's connection type. `AddSqlNativeContext<TContext, TConnection>` requires `TContext : SqlNativeContext, new()` and `TConnection : DbConnection, new()` — a public parameterless constructor, which every ADO.NET connection type has.
+
+The vendor context base classes (`MsSqlContext`, `MySqlContext`, `PostgresContext`, `OracleContext`) all satisfy the constraint, so a generated context registers the same way.
 
 ---
 

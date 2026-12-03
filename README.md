@@ -191,10 +191,10 @@ Nullable columns get a nullable CLR type (`string? Edition`); non-null ones get 
 
 **`BooksRepository`** — the CRUD operations for that table. You never write these; the generator does.
 
-**`WorldContext`** — the context, exposing one repository per table:
+**`WorldContext`** — the context, exposing one repository per table. It derives from the vendor specific base class of its engine, which fixes the dialect the context speaks:
 
 ```csharp
-public partial class WorldContext : SqlNativeContext
+public partial class WorldContext : MySqlContext
 {
     private BooksRepository? _Books;
     public BooksRepository Books => _Books ??= new(this);
@@ -204,9 +204,16 @@ public partial class WorldContext : SqlNativeContext
 }
 ```
 
+| Engine | Context base class |
+| --- | --- |
+| SQL Server | `MsSqlContext` |
+| MySQL | `MySqlContext` |
+| PostgreSQL | `PostgresContext` |
+| Oracle | `OracleContext` |
+
 You can also write these classes by hand — they are plain C# with no attributes or magic, and the generator is only a shortcut.
 
-> The generator overwrites existing files without prompting, and generation **fails** if the context name collides with a table class name.
+> The generator overwrites existing files without prompting, and generation **fails** if the context name collides with a table class name or with the base class it derives from.
 
 ---
 
@@ -234,7 +241,7 @@ using var ctx = new WorldContext
 If you write the context by hand, you can give it a constructor instead:
 
 ```csharp
-public class WorldContext : SqlNativeContext
+public class WorldContext : MySqlContext
 {
     public WorldContext(DbConnection connection) => Connection = connection;
 }
@@ -679,14 +686,14 @@ The trade is deliberate. If you want an ORM that generates SQL for you and gets 
 
 ## Supported databases
 
-| Database | Table base class | Function catalog |
-| --- | --- | --- |
-| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` (not yet released) |
-| MySQL | `MySqlTableStructure` | `SqlNative.MySqlFunc` |
-| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` (not yet released) |
-| Oracle | `OracleTableStructure` | — |
+| Database | Table base class | Context base class | Function catalog |
+| --- | --- | --- | --- |
+| SQL Server | `MsSqlTableStructure` | `MsSqlContext` | `SqlNative.MsSqlFunc` (not yet released) |
+| MySQL | `MySqlTableStructure` | `MySqlContext` | `SqlNative.MySqlFunc` |
+| PostgreSQL | `PostgresTableStructure` | `PostgresContext` | `SqlNative.PostgresFunc` (not yet released) |
+| Oracle | `OracleTableStructure` | `OracleContext` | — |
 
-The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join`, `SqlUtils.Select` and `SqlUtils.As`; the per-engine catalogs add the rest of the dialect's built-in functions.
+The core package has no expression helper class. The per-engine function catalogs carry the dialect's built-in functions plus the generic expression helpers — a comma-separated list, a `SELECT` prefix, an aliased expression and the `IN` / `NOT IN` predicates.
 
 > The `Query` builder emits only what you `Append`. There is no `LIMIT` / `OFFSET` helper — write the clause your engine wants (SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`).
 

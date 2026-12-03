@@ -93,12 +93,23 @@ From now on `dbo.Emp` is a C# symbol. Misspell `Lastname` and the compiler stops
 
 **2. Derive a context from your connection.**
 
+Each database has its own context base class, which fixes the dialect the context speaks. Derive from the one that matches your engine:
+
 ```csharp
-public class Db1Context : SqlNativeContext
+public class Db1Context : MsSqlContext
 {
     public Db1Context(DbConnection connection) => Connection = connection;
 }
 ```
+
+| Engine | Context base class |
+| --- | --- |
+| SQL Server | `MsSqlContext` |
+| MySQL | `MySqlContext` |
+| PostgreSQL | `PostgresContext` |
+| Oracle | `OracleContext` |
+
+All four derive from `SqlNativeContext`, which you can also derive from directly when you want to stay engine-agnostic — but then the context has no dialect, so Oracle's `:name` parameter prefix and the runtime identifier rules are not applied.
 
 **3. Query it.**
 
@@ -113,6 +124,8 @@ var rows = ctx.BuildQuery<DboEmp>((q, e) => q
     .AddParameters(new { deptid = 4 }))
     .Execute<EmpRow>();
 ```
+
+> On Oracle, bind your parameters as `:deptid` — the Oracle context prefixes them for you when you use `AddParameters` with an anonymous object.
 
 ---
 
@@ -151,26 +164,20 @@ Set `DisableAlias = true` on a table structure to drop the alias from the genera
 
 ### Expressions
 
-`QueryPart` is an operator-overloaded string wrapper for building expressions:
+There is no expression object — you write SQL text and interpolate the column symbols into it:
 
 ```csharp
-QueryPart age = 30;      // "30"
-QueryPart active = true; // "TRUE"
-
-var filter = $"{a.Lastname} == NULL";   // a.Lastname = NULL
-var range  = $"{a.Id} >= {1}";          // a.Id >= 1
-var neg    = !$"{a.Name}.Contains(\"x\")";  // NOT ...
+var filter = $"{a.Lastname} = @name";   // a.Lastname = @name
+var range  = $"{a.Id} >= 1";             // a.Id >= 1
 ```
 
-`==` emits `IS NULL` when either operand is the literal `"null"` (lower case), and `=` otherwise. Note that `SqlUtils.NULL` renders as upper-case `NULL`, so comparing against it produces `= NULL` rather than `IS NULL` — compare against the lower-case `"null"` string if you want the null check.
-
-`+` concatenates two `QueryPart`s with a `+`, which is how you write arithmetic like `a.Price * a.Qty`. Note that `TableColumn + TableColumn` is a different overload: it joins with a **space**, so build comma-separated column lists with `SqlUtils.Join(...)`.
+A `TableColumn` renders as its SQL reference, so `$"{a.Lastname}"` produces `a.Lastname` — the alias included. `TableColumn + TableColumn` joins with a **space**, so it is not the way to build a comma-separated column list. Interpolate the columns into a string instead:
 
 ```csharp
-var cols = SqlUtils.Join(c.Name, c.CountryCode, c.Population); // "c.Name, c.CountryCode, c.Population"
+var cols = $"{c.Name}, {c.CountryCode}, {c.Population}";
 ```
 
-`SqlUtils` exposes four helpers: `SqlUtils.NULL` (the `NULL` literal), `SqlUtils.Join(...)` (a comma-separated list), `SqlUtils.Select(...)` (a `SELECT` prefix with its column list) and `SqlUtils.As(column, alias)` (an aliased expression).
+For the same helpers in a typed form — a comma-separated list, a `SELECT` prefix, an aliased expression, and the `IN` / `NOT IN` / `ANY OF` / `NONE OF` predicates — use the per-engine function catalogs. See [Supported databases](#supported-databases).
 
 ---
 
@@ -239,7 +246,7 @@ same code.
 CRUD lives on `TableRepository<Row, Table>`, not on the context. You write a repository for a table — or generate one — and a context exposes it as a property:
 
 ```csharp
-public class Db1Context : SqlNativeContext
+public class Db1Context : MsSqlContext
 {
     private DboEmpRepository emp;
     public DboEmpRepository Emp => emp ??= new(this);
@@ -458,7 +465,7 @@ It only runs when `IsDevelopMode` is on, so it is inert in production.
 `TableRepository<Row, Table>` is a higher-level wrapper for the common per-table operations, so a context can expose `ctx.Emp` and get a small repository:
 
 ```csharp
-public class Db1Context : SqlNativeContext
+public class Db1Context : MsSqlContext
 {
     private DboEmpRepository emp;
     public DboEmpRepository Emp => emp ??= new(this);
@@ -555,6 +562,8 @@ var ctx = new Db1Context(connection)
 | `OwnsConnection` | `false` | When `true`, the connection is closed and disposed with the context. |
 | `Logger` | `null` | The `Microsoft.Extensions.Logging` sink for executed SQL. |
 
+The **engine** is not a setting — it comes from the base class the context derives from. `MsSqlContext`, `MySqlContext`, `PostgresContext` and `OracleContext` each fix it, and the context passes it to every query it builds. That is what makes the Oracle context bind `:name` parameters while the others bind `@name`, and what makes the runtime row-class generator use the right identifier rules.
+
 `SqlNativeContext` implements `IDisposable` and `IAsyncDisposable`. It only closes the connection when `OwnsConnection` is `true`, so you can hand it a connection borrowed from an EF `DbContext` or a unit-of-work and leave the lifetime with whoever created it:
 
 ```csharp
@@ -587,14 +596,14 @@ Whether anything is written at all is controlled by `LogSqlCommands` on the cont
 
 SqlNative has no provider dependency. You supply the `DbConnection`; the table and column classes control the SQL dialect.
 
-| Database | Table base class | Function catalog |
-| --- | --- | --- |
-| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` (not yet released) |
-| MySQL | `MySqlTableStructure` | `SqlNative.MySqlFunc` |
-| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` (not yet released) |
-| Oracle | `OracleTableStructure` | — |
+| Database | Table base class | Context base class | Function catalog |
+| --- | --- | --- | --- |
+| SQL Server | `MsSqlTableStructure` | `MsSqlContext` | `SqlNative.MsSqlFunc` (not yet released) |
+| MySQL | `MySqlTableStructure` | `MySqlContext` | `SqlNative.MySqlFunc` |
+| PostgreSQL | `PostgresTableStructure` | `PostgresContext` | `SqlNative.PostgresFunc` (not yet released) |
+| Oracle | `OracleTableStructure` | `OracleContext` | — |
 
-The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join`, `SqlUtils.Select` and `SqlUtils.As`; the per-engine catalogs add the rest of the dialect's built-in functions.
+The core package has no expression helper class. The per-engine function catalogs carry the dialect's built-in functions plus the generic expression helpers — a comma-separated list, a `SELECT` prefix, an aliased expression and the `IN` / `NOT IN` predicates.
 
 ---
 
@@ -617,7 +626,7 @@ Worth knowing before you build on this:
 - **Every execution method has an `Async` counterpart.** `Execute`, `ExecuteScalar` and `ExecuteNonQuery` have `ExecuteAsync`, `ExecuteScalarAsync` and `ExecuteNonQueryAsync` that take a `CancellationToken` and use the provider's real async I/O. The synchronous methods delegate to them, so both paths share one implementation. The `TableRepository` members have async counterparts too.
 - **There is no `Select`/`Insert`/`Update`/`Delete` builder on the context.** The query surface is `BuildQuery`, and the CRUD surface is `TableRepository`. The model-based builders (`SelectModel`, `UpdateModel`, the join types) are not part of this package.
 - **The `Query` builder does not add `LIMIT` / `OFFSET`.** Use `Append` to write the clause your engine wants — SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`.
-- **`QueryPart ==` only emits `IS NULL` for the lower-case literal `"null"`.** `SqlUtils.NULL` is upper case, so it produces `= NULL`.
+- **There is no expression object.** You write SQL text and interpolate the column symbols into it — there is no `QueryPart` and no `SqlUtils` in the core package. The generic expression helpers live in the per-engine function catalogs.
 - **Parameters are always bound**, never inlined — so numeric values are escaped by the provider. The one exception is the `ToLiteral` helpers, which are available inside a repository and are used by the generator. See [How parameters are handled](#how-parameters-are-handled).
 - **There is no `SetParameters`.** `AddParameters` is the only way to bind values, and it adds to the ones already on the query.
 

@@ -68,22 +68,38 @@ Every method is `static`, and every one of them returns `string`. The XML docume
 
 ### The `My` alias
 
-`My` derives from `MySqlFunctions`, so its inherited static members are reachable through the shorter name. This follows the `Su` alias for `SqlUtils` in the core package:
+`My` derives from `MySqlFunctions`, so its inherited static members are reachable through the shorter name:
 
 ```csharp
 var sql1 = MySqlFunctions.UPPER(b.Title);
 var sql2 = My.UPPER(b.Title);          // same call, less typing
 ```
 
-`using static SqlNative.MySqlFunc.MySqlFunctions;` also works, but imports all 376 names at once and collides with everyday identifiers such as `LEFT`, `RIGHT`, `INSERT`, `REPLACE` and `CAST`. The `My.` prefix is usually the better trade.
+`using static SqlNative.MySqlFunc.MySqlFunctions;` also works, but imports all the names at once and collides with everyday identifiers such as `LEFT`, `RIGHT`, `INSERT`, `REPLACE` and `CAST`. The `My.` prefix is usually the better trade.
 
 ### Return types
 
 Every method returns `string`, so the result is interpolated straight into `Append($"…")` or assigned to a local.
 
-`TableColumn` converts implicitly to `string`, so a column can be passed straight into any of these methods. `QueryPart` does **not** convert implicitly to `string`; call `ToString()` or interpolate it if a parameter needs an expression that is already a `QueryPart`.
+`TableColumn` converts implicitly to `string`, so a column can be passed straight into any of these methods.
 
-A few methods take an `object` rather than a `string` — `IF`, `IFNULL` and `OpEq` — so a `QueryPart` or a number can be passed to them without an explicit conversion.
+A few methods take an `object` rather than a `string` — `IF`, `IFNULL` and `OpEq` — so a number can be passed to them without an explicit conversion.
+
+### Expression helpers
+
+Alongside the function catalog, `MySqlFunctions` carries the generic expression helpers:
+
+| Helper | Renders as |
+| --- | --- |
+| `As(column, alias)` | `a AS b` |
+| `Join(a, b, c)` | `a, b, c` |
+| `Select(a, b, c)` | `SELECT a, b, c` |
+| `In(field, values, q)` | `field IN (1, 2)` |
+| `NotIn(field, values, q)` | `field NOT IN (1, 2)` |
+| `AnyOf(field, values, q)` | `(field = 1 OR field = 2)` |
+| `NoneOf(field, values, q)` | `(field <> 1 AND field <> 2)` |
+
+The predicate helpers inline numbers and GUIDs, and send everything else — strings in particular — to the query as bound parameters, so a value never reaches the statement as text.
 
 ---
 
