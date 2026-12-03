@@ -13,17 +13,6 @@ namespace SqlNative;
 /// </remarks>
 public abstract partial class TableRepository<Row, Table>
 {
-    /// <summary>Generates the SELECT statement described by a <see cref="SelectModel"/>.</summary>
-    /// <param name="model">The model describing the select statement.</param>
-    /// <param name="q">The query being built.</param>
-    /// <param name="t1">The main table of the statement.</param>
-    /// <returns>The query containing the generated statement.</returns>
-    /// <remarks>
-    /// Each dialect supplies its own implementation, because the clause order and the
-    /// paging syntax differ between engines.
-    /// </remarks>
-    //abstract internal protected Query GenerateQueryByModelMaster(SelectModel model, Query q, TableStructure t1);
-
     /// <summary>
     /// Creates a SELECT query from 1 table structure with automatically assigned aliases.
     /// </summary>

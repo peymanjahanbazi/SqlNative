@@ -31,7 +31,9 @@ dotnet add package SqlNative.MySqlFunc
 
 Targets `net461`, `netstandard2.0`, `net6.0`, `net8.0`, `net9.0` and `net10.0`. It references `SqlNative`, so the core package comes with it. You still need an ADO.NET provider such as `MySqlConnector` or `MySql.Data` — the catalog references no provider.
 
-The package id is `SqlNative.MySqlFunc`, but the namespace is `SqlNative`: one `using SqlNative;` covers the core types and the catalog. There is no `SqlNative.MySqlFunc` namespace to import.
+The package id is `SqlNative.MySqlFunc`, but the namespace is `SqlNative.MySqlFunc`: you need `using SqlNative.MySqlFunc;` for the catalog and `using SqlNative;` for the core types.
+
+> The `SqlNative.MsSqlFunc` and `SqlNative.PostgresFunc` packages use the plain `SqlNative` namespace instead, so their catalogs need no extra using. Only this package has its own namespace.
 
 ---
 
@@ -41,7 +43,7 @@ The package id is `SqlNative.MySqlFunc`, but the namespace is `SqlNative`: one `
 
 | File | Members |
 | --- | --- |
-| `MySqlFunctions.cs` | The `AS` helper and the `My` alias |
+| `MySqlFunctions.cs` | The `AS` helper; the `My` alias lives in the same file |
 | `MySqlFunctions.Aggregate.cs` | `COUNT`, `SUM`, `AVG`, `GROUP_CONCAT`, `JSON_ARRAYAGG`, … |
 | `MySqlFunctions.Bit.cs` | `BIT_COUNT` |
 | `MySqlFunctions.Cast.cs` | `CAST`, `CONVERT`, `BINARY` |
@@ -62,7 +64,7 @@ The package id is `SqlNative.MySqlFunc`, but the namespace is `SqlNative`: one `
 | `MySqlFunctions.String.cs` | `SUBSTRING`, `CONCAT`, `REGEXP_REPLACE`, … |
 | `MySqlFunctions.Window.cs` | `ROW_NUMBER`, `RANK`, `LAG`, `NTH_VALUE`, … |
 
-Every method is `static`. Most return `string`; the eight IP helpers return `QueryPart`, and `ST_X` accepts one. The XML documentation on each member carries availability notes (which MySQL and MariaDB versions introduced the function) and a `SELECT` example, so IntelliSense tells you whether the function exists on your server before you run it.
+Every method is `static`, and every one of them returns `string`. The XML documentation on each member carries availability notes (which MySQL and MariaDB versions introduced the function) and a `SELECT` example, so IntelliSense tells you whether the function exists on your server before you run it.
 
 ### The `My` alias
 
@@ -73,16 +75,15 @@ var sql1 = MySqlFunctions.UPPER(b.Title);
 var sql2 = My.UPPER(b.Title);          // same call, less typing
 ```
 
-`using static SqlNative.MySqlFunctions;` also works, but imports all 376 names at once and collides with everyday identifiers such as `LEFT`, `RIGHT`, `INSERT`, `REPLACE` and `CAST`. The `My.` prefix is usually the better trade.
+`using static SqlNative.MySqlFunc.MySqlFunctions;` also works, but imports all 376 names at once and collides with everyday identifiers such as `LEFT`, `RIGHT`, `INSERT`, `REPLACE` and `CAST`. The `My.` prefix is usually the better trade.
 
 ### Return types
 
-| Return type | Members | How to use them |
-| --- | --- | --- |
-| `string` | 368 | Interpolate into `Append($"…")` or assign to a local. |
-| `QueryPart` | 8 | The eight helpers in `MySqlFunctions.Ip.cs`. Interpolate or compose with the `QueryPart` operators. |
+Every method returns `string`, so the result is interpolated straight into `Append($"…")` or assigned to a local.
 
-`TableColumn` converts implicitly to `string` and to `QueryPart`, so columns can be passed straight into either kind of method. `QueryPart` does not convert implicitly to `string`; call `ToString()` or interpolate it if a `string` parameter needs an expression that is already a `QueryPart`.
+`TableColumn` converts implicitly to `string`, so a column can be passed straight into any of these methods. `QueryPart` does **not** convert implicitly to `string`; call `ToString()` or interpolate it if a parameter needs an expression that is already a `QueryPart`.
+
+A few methods take an `object` rather than a `string` — `IF`, `IFNULL` and `OpEq` — so a `QueryPart` or a number can be passed to them without an explicit conversion.
 
 ---
 
@@ -92,6 +93,7 @@ var sql2 = My.UPPER(b.Title);          // same call, less typing
 
 ```csharp
 using SqlNative;
+using SqlNative.MySqlFunc;   // for the My / MySqlFunctions catalog
 
 public partial class Books : MySqlTableStructure
 {
@@ -138,7 +140,7 @@ var rows = ctx.BuildQuery<Books>((q, b) => q
     .Append($"SELECT {b.Id}, {My.UPPER(b.Title)} AS Title, {b.PublishedAt}, {b.Price}")
     .Append($"FROM {b}")
     .Append($"WHERE {My.YEAR(b.PublishedAt)} = @year")
-    .SetParameters(new { year = 1998 }))
+    .AddParameters(new { year = 1998 }))
     .Execute<BooksRow>();
 ```
 
@@ -277,7 +279,7 @@ var rows = ctx.BuildQuery<Books>((q, b) =>
         .Append($"SELECT {b.Id}, {b.Title}")
         .Append($"FROM {b}")
         .Append($"WHERE {filter}")
-        .SetParameters(new { fromDate = new DateTime(1990, 1, 1), pattern = "%SQL%" });
+        .AddParameters(new { fromDate = new DateTime(1990, 1, 1), pattern = "%SQL%" });
 })
 .Execute<BooksRow>();
 ```
@@ -326,11 +328,11 @@ var rows = ctx.BuildQuery<Books>((q, b) => q
     .Append($"SELECT {b.Id}, {b.Title}")
     .Append($"FROM {b}")
     .Append($"WHERE {My.OpLike(b.Title, "@pattern")}")
-    .SetParameters(new { pattern = $"%{term}%" }))
+    .AddParameters(new { pattern = $"%{term}%" }))
     .Execute<BooksRow>();
 ```
 
-The value is bound by `SetParameters`, so it never becomes part of the SQL string.
+The value is bound by `AddParameters`, so it never becomes part of the SQL string.
 
 If you must write a literal, include the quotes yourself and escape embedded quotes by doubling them. There is no `Quote` helper in this package.
 
@@ -360,8 +362,9 @@ Worth knowing before you build on this:
 
 - **The catalog is 376 members, curated rather than exhaustive.** It covers the functions used most often in application SQL. Anything else can be written inline; there is no runtime gate that rejects unknown functions.
 - **It emits text, not parameters.** Strings, paths and intervals are your responsibility. See [Literals and parameters](#literals-and-parameters).
+- **Every method returns `string`.** Interpolate the result into `Append($"…")` or assign it to a local.
 - **Window helpers emit a fixed `OVER ()`.** `ROW_NUMBER`, `RANK`, `LAG`, `LEAD`, `FIRST_VALUE`, `LAST_VALUE` and friends cannot accept a window specification. Write the full `OVER (...)` clause by hand when you need partitioning, ordering or a frame.
-- **Most arguments are strings.** Numbers, types, units and interval clauses are passed as text (`"2"`, `"DATE"`, `"INTERVAL 7 DAY"`), not as typed values. A few methods (`IF`, `IFNULL`, `OpEq`, the IP helpers) accept `object` or `QueryPart` where that is useful.
+- **Most arguments are strings.** Numbers, types, units and interval clauses are passed as text (`"2"`, `"DATE"`, `"INTERVAL 7 DAY"`), not as typed values. A few methods (`IF`, `IFNULL` and `OpEq`) accept `object` where that is useful.
 - **Some members are obsolete and some are version-specific.** The XML docs record the MySQL and MariaDB versions; the catalog itself does not check the server version.
 - **No execution, mapping or CRUD.** This package only builds function expressions. Query execution, result mapping, repositories and connection handling live in `SqlNative`.
 
@@ -372,7 +375,6 @@ Worth knowing before you build on this:
 | Package | Purpose |
 | --- | --- |
 | [`SqlNative`](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative/README.md) | The core ORM — query builder, table and column model, CRUD, result mapping. Referenced automatically. |
-| `SqlNative.MsSqlFunc` / `PostgresFunc` | The same idea for SQL Server and PostgreSQL. |
 | [`SqlNative.AspNetCore`](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative.AspNetCore/README.md) | DI registration and connection lifetime for ASP.NET Core. |
 | [`SqlNative.ModelGenerator`](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative.ModelGenerator/README.md) | Generates complete data-access layers from a live schema. |
 

@@ -110,7 +110,7 @@ var rows = ctx.BuildQuery<DboEmp>((q, e) => q
     .Append($"SELECT {e.Id}, {e.Firstname}, {e.Lastname}")
     .Append($"FROM {e}")
     .Append($"WHERE {e.Deptid} = @deptid")
-    .SetParameters(new { deptid = 4 }))
+    .AddParameters(new { deptid = 4 }))
     .Execute<EmpRow>();
 ```
 
@@ -131,7 +131,7 @@ var rows = ctx.BuildQuery<DboEmp>((q, e) => q
 
 Quoting is opt-in per column via the `needsBrackets` / `needsBackticks` / `needsDoubleQuotes` flag, so identifiers that don't need it stay unquoted. Every column also carries its SQL type and CLR type, which the model generator uses later.
 
-`MsSqlTableStructure`, `PostgresTableStructure` and `OracleTableStructure` also expose an abstract `Schema` property.
+`MsSqlTableStructure`, `PostgresTableStructure` and `OracleTableStructure` also expose an abstract `Schema` property. `MySqlTableStructure` does not — MySQL has no schemas; a table belongs to the connected database.
 
 ### Aliases
 
@@ -146,6 +146,8 @@ ctx.BuildQuery<DboEmp, DboEmp>((q, e1, e2) => q
 ```
 
 Set `DisableAlias = true` on a table structure to drop the alias from the generated SQL — useful inside `INSERT`, `UPDATE` and `DELETE`, where the table is named on its own.
+
+> Oracle spells the alias without the `as` keyword: `OracleTableStructure.ToString()` renders `"SCHEMA"."TABLE" alias`.
 
 ### Expressions
 
@@ -167,6 +169,8 @@ var neg    = !$"{a.Name}.Contains(\"x\")";  // NOT ...
 ```csharp
 var cols = SqlUtils.Join(c.Name, c.CountryCode, c.Population); // "c.Name, c.CountryCode, c.Population"
 ```
+
+`SqlUtils` exposes four helpers: `SqlUtils.NULL` (the `NULL` literal), `SqlUtils.Join(...)` (a comma-separated list), `SqlUtils.Select(...)` (a `SELECT` prefix with its column list) and `SqlUtils.As(column, alias)` (an aliased expression).
 
 ---
 
@@ -191,8 +195,8 @@ var rows = q.Execute<EmpRow>();
 | `AppendIf(bool, string)` | Append only when the condition holds. |
 | `AppendFor<T>(items, func)` | Append once per item. |
 | `AppendFor<T>(join, items, func)` | Append once per item with a separator — useful for `IN` lists. |
-| `SetParameters(object)` | Replace the parameters, from a dictionary or an anonymous object. |
-| `AddParameters(object)` | Add parameters to the ones already set. |
+| `AddParameters(object)` | Add parameters to the ones already set, from a dictionary or an anonymous object. |
+| `ClearParameters()` | Drop every parameter bound to the query. |
 | `Execute<T>()` | Run and map to `List<T>`. |
 | `ExecuteScalar()` | Run and return the first column of the first row. |
 | `ExecuteNonQuery()` | Run and return the affected row count. |
@@ -202,6 +206,8 @@ var rows = q.Execute<EmpRow>();
 | `Model<T>(className)` | Write a row class for this result set. |
 | `Config(Action)` | Change the table structure before the SQL is built. |
 | `Sql` | The generated SQL, without executing it. |
+
+> There is no `SetParameters`. `AddParameters` is the only way to bind values, and it adds to the parameters already on the query rather than replacing them. Pass a dictionary or an anonymous object; a `null` argument changes nothing.
 
 `BuildQuery` has overloads for one table up to fifteen. The tables are created for you, each with a unique alias.
 
@@ -217,7 +223,7 @@ var rows = await ctx.BuildQuery<DboEmp>((q, e) => q
 
 var affected = await ctx.BuildQuery<DboEmp>((q, e) => q
         .Append($"DELETE FROM {e} WHERE {e.Id} = @id")
-        .SetParameters(new { id = 1 }))
+        .AddParameters(new { id = 1 }))
     .ExecuteNonQueryAsync(ct);
 ```
 
@@ -285,6 +291,10 @@ var affected = ctx.Emp.InsertOrUpdate(rows, OperationOptions.LoadRecord);
 
 Rows whose primary key is not set — every key column null or the CLR default — are inserted; the rest are updated. Do the split with `IsPrimaryKeySet` by hand if you need finer control. Composite (multi-column) primary keys are supported: the key counts as set only when every key column is set. Tables without a primary key are not supported.
 
+The option is forwarded to both halves of the split: `SkipPrimaryKey` also omits the primary key from the insert, and `LoadRecord` (or `LoadAndSkip`) reloads the affected rows.
+
+> There is no `Store` method. `InsertOrUpdate` is the name of this operation.
+
 ### Delete
 
 ```csharp
@@ -312,43 +322,48 @@ The `@` prefix is optional — `@deptid` and `deptid` both bind to `@deptid`.
 
 ### Inlining values as literals
 
-`SqlLiteral` renders a value as a SQL literal instead of sending it as a parameter. It only accepts the types whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan`. There is one overload per type, and one for the nullable form of each, so a null renders as the `NULL` literal.
+The `ToLiteral` helpers on `TableRepository<Row, Table>` render a value as a SQL literal instead of sending it as a parameter. They are `protected static`, so they are reached from a repository — hand-written or generated — and not from application code.
+
+They only accept the types whose textual form cannot carry user supplied text — the numeric types, `bool`, `Guid`, `DateTime`, `DateTimeOffset` and `TimeSpan`. There is one overload per type, and one for the nullable form of each, so a null renders as the `NULL` literal.
 
 ```csharp
-SqlLiteral.ToLiteral(42);                          // 42
-SqlLiteral.ToLiteral(1.5m);                        // 1.5
-SqlLiteral.ToLiteral(Guid.Empty);                  // '00000000-0000-0000-0000-000000000000'
-SqlLiteral.ToLiteral(new DateTime(2026, 11, 29));  // '2026-11-29 00:00:00.0000000'
-
-SqlLiteral.ToLiteral((int?)null);                  // NULL
-SqlLiteral.ToLiteral((int?)42);                     // 42
-
-SqlLiteral.IsSafe("text");  // false
-SqlLiteral.IsSafe(42);      // true
+protected static string ToLiteral(int value);        // "42"
+protected static string ToLiteral(int? value);       // "42" or "NULL"
+protected static string ToLiteral(decimal value);    // "1.5"
+protected static string ToLiteral(Guid value);       // "'00000000-0000-0000-0000-000000000000'"
+protected static string ToLiteral(DateTime value);   // "'2026-11-29 00:00:00.0000000'"
+protected static string ToLiteral(bool value);       // "1" or "0"
 ```
 
-Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. The generator uses this to inline a value whose type is safe, and falls back to a parameter for every other type.
+Numbers are rendered with the invariant culture, so the decimal separator of the current culture never leaks into the statement. `IsSafe(object?)` is the companion predicate: it returns `true` for exactly the types that can be inlined, and `false` for everything else — a string in particular.
 
-A boolean has two forms, because the databases do not agree on the literal:
+The generator uses these helpers to inline a value whose type is safe, and falls back to a parameter for every other type.
+
+**A boolean has two forms, because the databases do not agree on the literal.** The base `TableRepository<Row, Table>` renders `1` and `0`; `TableRepositoryPostgres<Row, Table>` shadows that with `TRUE` and `FALSE`:
 
 ```csharp
-SqlLiteral.ToLiteralInt(true);   // 1
-SqlLiteral.ToLiteralInt(false);  // 0
+// TableRepository<Row, Table>
+protected static string ToLiteral(bool value);   // "1" / "0"
+protected static string ToLiteral(bool? value);  // "1" / "0" / "NULL"
 
-SqlLiteral.ToLiteralBool(true);  // TRUE
-SqlLiteral.ToLiteralBool(false); // FALSE
+// TableRepositoryPostgres<Row, Table>
+protected new static string ToLiteral(bool value);   // "TRUE" / "FALSE"
+protected new static string ToLiteral(bool? value);  // "TRUE" / "FALSE" / "NULL"
 ```
 
-`ToLiteralInt` is the form for SQL Server, MySQL and Oracle. `ToLiteralBool` is the form for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine.
+The `1`/`0` form is the one for SQL Server, MySQL and Oracle. The `TRUE`/`FALSE` form is the one for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine by emitting against the right base class.
 
-A GUID has a PostgreSQL form too, because PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it:
+**A GUID has a PostgreSQL form too**, because PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it:
 
 ```csharp
-SqlLiteral.ToLiteral(Guid.Empty);    // '00000000-0000-0000-0000-000000000000'
-SqlLiteral.ToLiteralUuid(Guid.Empty); // '00000000-0000-0000-0000-000000000000'::uuid
+// TableRepository<Row, Table>
+protected static string ToLiteral(Guid value);    // "'00000000-0000-0000-0000-000000000000'"
+
+// TableRepositoryPostgres<Row, Table>
+protected new static string ToLiteral(Guid value); // "'00000000-0000-0000-0000-000000000000'::uuid"
 ```
 
-The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The generator writes `ToLiteralUuid` for every `uuid` column on PostgreSQL and the plain `ToLiteral` on the other engines.
+The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The generator writes the cast for every `uuid` column on PostgreSQL and the plain form on the other engines.
 
 A null column is written as the `NULL` literal by the generator too, so a null never travels as a parameter.
 
@@ -457,6 +472,8 @@ ctx.Emp.All()                                             // List<Row>
 ctx.Emp.AllAsync(ct)
 ctx.Emp.Select(e => $"{e.Deptid} = @deptid", new { deptid = 4 })
 ctx.Emp.SelectAsync(e => $"{e.Deptid} = @deptid", new { deptid = 4 }, ct)
+ctx.Emp.Count()                                           // long
+ctx.Emp.CountAsync(ct)
 ctx.Emp.Insert(row, OperationOptions.SkipPrimaryKey)     // or LoadRecord / LoadAndSkip / None
 ctx.Emp.InsertAsync(row, OperationOptions.SkipPrimaryKey, ct)
 ctx.Emp.Update(row, OperationOptions.LoadRecord)
@@ -502,15 +519,19 @@ public partial class DboEmpRepository : TableRepository<DboEmpRow, DboEmp>
     public override Task<int> InsertAsync(List<DboEmpRow> rows, OperationOptions options = OperationOptions.SkipPrimaryKey, CancellationToken ct = default)
         => /* build and run the INSERT */;
 
-    public override Task<int> UpdateAsync(List<DboEmpRow> rows, OperationOptions options = OperationOptions.None, CancellationToken ct = default)
+    public override Task<int> UpdateAsync(List<DboEmpRow> rows, OperationOptions reload = OperationOptions.None, CancellationToken ct = default)
         => /* build and run the UPDATE */;
 
     public override Task<int> DeleteAsync(List<DboEmpRow> rows, CancellationToken ct = default)
         => /* build and run the DELETE */;
+
+    protected override bool IsPrimaryKeySet(DboEmpRow row) => row.Id != default;
 }
 ```
 
-The read operations — `All`, `Select` — are concrete and work out of the box.
+The read operations — `All`, `Select`, `Count` — are concrete and work out of the box.
+
+`TableRow` is not generic. It derives from `QueryResult` and adds nothing on its own; the primary key is expressed by the generated repository's `IsPrimaryKeySet`, not by a base-class generic argument.
 
 ---
 
@@ -568,12 +589,12 @@ SqlNative has no provider dependency. You supply the `DbConnection`; the table a
 
 | Database | Table base class | Function catalog |
 | --- | --- | --- |
-| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` |
+| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` (not yet released) |
 | MySQL | `MySqlTableStructure` | `SqlNative.MySqlFunc` |
-| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` |
+| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` (not yet released) |
 | Oracle | `OracleTableStructure` | — |
 
-The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join` and `SqlUtils.Select`; the per-engine catalogs add the rest of the dialect's built-in functions.
+The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join`, `SqlUtils.Select` and `SqlUtils.As`; the per-engine catalogs add the rest of the dialect's built-in functions.
 
 ---
 
@@ -581,9 +602,11 @@ The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join` and
 
 | Package | Purpose |
 | --- | --- |
-| `SqlNative.MsSqlFunc` / `MySqlFunc` / `PostgresFunc` | Optional catalogs of each dialect's SQL functions, as `QueryPart` factories. |
+| `SqlNative.MySqlFunc` | Optional catalog of the MySQL and MariaDB built-in functions. |
 | `SqlNative.AspNetCore` | DI registration: `builder.Services.AddSqlNativeContext<TContext, TConnection>(...)`. |
 | `SqlNative.ModelGenerator` | The full code generator, for producing complete data-access layers from a live schema. |
+
+`SqlNative.MsSqlFunc` and `SqlNative.PostgresFunc` are also in this repository, but they are not part of `SqlNative.slnx` yet — so they are not built, packed or released. Treat them as work in progress.
 
 ---
 
@@ -592,10 +615,11 @@ The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join` and
 Worth knowing before you build on this:
 
 - **Every execution method has an `Async` counterpart.** `Execute`, `ExecuteScalar` and `ExecuteNonQuery` have `ExecuteAsync`, `ExecuteScalarAsync` and `ExecuteNonQueryAsync` that take a `CancellationToken` and use the provider's real async I/O. The synchronous methods delegate to them, so both paths share one implementation. The `TableRepository` members have async counterparts too.
-- **There is no `Select`/`Insert`/`Update`/`Delete` builder on the context.** The query surface is `BuildQuery`, and the CRUD surface is `TableRepository`. The model-based builders (`SelectModel`, `InsertModel`, `UpdateModel`, the join types) are not part of this package.
+- **There is no `Select`/`Insert`/`Update`/`Delete` builder on the context.** The query surface is `BuildQuery`, and the CRUD surface is `TableRepository`. The model-based builders (`SelectModel`, `UpdateModel`, the join types) are not part of this package.
 - **The `Query` builder does not add `LIMIT` / `OFFSET`.** Use `Append` to write the clause your engine wants — SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`.
 - **`QueryPart ==` only emits `IS NULL` for the lower-case literal `"null"`.** `SqlUtils.NULL` is upper case, so it produces `= NULL`.
-- **Parameters are always bound**, never inlined — so numeric values are escaped by the provider. See [How parameters are handled](#how-parameters-are-handled).
+- **Parameters are always bound**, never inlined — so numeric values are escaped by the provider. The one exception is the `ToLiteral` helpers, which are available inside a repository and are used by the generator. See [How parameters are handled](#how-parameters-are-handled).
+- **There is no `SetParameters`.** `AddParameters` is the only way to bind values, and it adds to the ones already on the query.
 
 ## License
 

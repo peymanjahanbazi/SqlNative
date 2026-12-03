@@ -14,7 +14,7 @@ public class SqlUtils
     /// <summary>
     /// SQL <c>NULL</c> literal.
     /// </summary>
-    public static QueryPart NULL => new QueryPart("NULL");
+    public static string NULL => "NULL";
 
     /// <summary>
     /// Builds a comma separated list from its arguments, so <c>Join(a, b, c)</c> renders as <c>a, b, c</c>.
@@ -42,6 +42,12 @@ public class SqlUtils
         return parts.Count == 0 ? "" : string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// Builds an aliased expression, so <c>As(a, "b")</c> renders as <c>a AS b</c>.
+    /// </summary>
+    /// <param name="column">The column or expression to alias.</param>
+    /// <param name="alias">The alias the expression is given.</param>
+    /// <returns>The aliased SQL expression.</returns>
     public static string As(string column, string alias)
     {
         return $"{column} AS {alias}";

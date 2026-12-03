@@ -10,7 +10,7 @@ var rows = ctx.BuildQuery<Books>((q, b) => q
     .Append($"FROM {b}")
     .Append($"WHERE {b.PublishYear} = @year")
     .Append($"ORDER BY {b.Title}")
-    .SetParameters(new { year = 1998 }))
+    .AddParameters(new { year = 1998 }))
     .Execute<BooksRow>();
 ```
 
@@ -89,7 +89,7 @@ CREATE TABLE `users` (
 );
 ```
 
-The complete generated output for this database is checked in at [`src/SqlNative.ConsoleTest/Data`](src/SqlNative.ConsoleTest/Data) — [`Books.cs`](src/SqlNative.ConsoleTest/Data/Books.cs), [`Users.cs`](src/SqlNative.ConsoleTest/Data/Users.cs) and [`WorldContext.cs`](src/SqlNative.ConsoleTest/Data/WorldContext.cs). Everything in this README is drawn from those files.
+The generated output for this database has the shape described below: a `Books` table class, a `BooksRow` row class, a `BooksRepository` and a `WorldContext`, one file per table plus one for the context.
 
 Connection string used throughout:
 
@@ -169,25 +169,25 @@ public partial class BooksRow : TableRow
 
     public override int[] GetOrders(DbDataReader reader) => new[]
     {
-        reader.GetOrdinal("id"),
-        reader.GetOrdinal("title"),
-        reader.GetOrdinal("publisher_name"),
-        reader.GetOrdinal("publish_year"),
-        reader.GetOrdinal("edition"),
-        reader.GetOrdinal("summary")
+        SafeGetOrdinal(reader, "id"),
+        SafeGetOrdinal(reader, "title"),
+        SafeGetOrdinal(reader, "publisher_name"),
+        SafeGetOrdinal(reader, "publish_year"),
+        SafeGetOrdinal(reader, "edition"),
+        SafeGetOrdinal(reader, "summary")
     };
 
     public override void SetFields(DbDataReader reader, int[] orders)
     {
-        if (!reader.IsDBNull(orders[0])) Id = Convert.ToInt32(reader.GetValue(orders[0]));
-        if (!reader.IsDBNull(orders[1])) Title = reader.GetString(orders[1]);
-        if (!reader.IsDBNull(orders[2])) PublisherName = reader.GetString(orders[2]);
+        if (orders[0] != -1 && !reader.IsDBNull(orders[0])) Id = Convert.ToInt32(reader.GetValue(orders[0]));
+        if (orders[1] != -1 && !reader.IsDBNull(orders[1])) Title = reader.GetString(orders[1]);
+        if (orders[2] != -1 && !reader.IsDBNull(orders[2])) PublisherName = reader.GetString(orders[2]);
         // ...
     }
 }
 ```
 
-Nullable columns get a nullable CLR type (`string? Edition`); non-null ones get the value type.
+Nullable columns get a nullable CLR type (`string? Edition`); non-null ones get the value type. `SafeGetOrdinal` returns `-1` for a column that is missing from the result set instead of throwing, and the ordinal is checked before `IsDBNull` — `IsDBNull(-1)` throws too.
 
 **`BooksRepository`** — the CRUD operations for that table. You never write these; the generator does.
 
@@ -248,7 +248,7 @@ var query = ctx.BuildQuery<Books>((q, b) => q
     .Append($"FROM {b}")
     .Append($"WHERE {b.PublishYear} = @year")
     .Append($"ORDER BY {b.Title}")
-    .SetParameters(new { year = 1998 }));
+    .AddParameters(new { year = 1998 }));
 
 Console.WriteLine(query.Sql);
 // SELECT b.Title, b.PublishYear
@@ -339,7 +339,7 @@ var affected = ctx.BuildQuery<Books>((q, b) => q
     .Append($"INSERT INTO {b}")
     .Append($"({b.Title}, {b.PublisherName}, {b.PublishYear})")
     .Append($"VALUES (@Title, @PublisherName, @PublishYear)")
-    .SetParameters(new { book.Title, book.PublisherName, book.PublishYear }))
+    .AddParameters(new { book.Title, book.PublisherName, book.PublishYear }))
     .ExecuteNonQuery();
 ```
 
@@ -392,7 +392,7 @@ ctx.BuildQuery<Books>((q, b) => q
     .Append($"UPDATE {b}")
     .Append($"SET {b.PublishYear} = @PublishYear")
     .Append($"WHERE {b.Id} = @Id")
-    .SetParameters(new { PublishYear = 2000, Id = 1 }))
+    .AddParameters(new { PublishYear = 2000, Id = 1 }))
     .ExecuteNonQuery();
 ```
 
@@ -412,7 +412,7 @@ Or straight off a query, for statements that don't need a row object:
 ctx.BuildQuery<Books>((q, b) => q
     .Append($"DELETE FROM {b}")
     .Append($"WHERE {b.PublishYear} = @year")
-    .SetParameters(new { year = 1998 }))
+    .AddParameters(new { year = 1998 }))
     .ExecuteNonQuery();
 ```
 
@@ -501,7 +501,7 @@ for (var i = 0; i < years.Length; i++)
 var rows = ctx.BuildQuery<Books>((q, b) => q
     .Append($"SELECT {b.Star} FROM {b}")
     .Append($"WHERE {b.PublishYear} IN ({string.Join(", ", placeholders)})")
-    .SetParameters(parameters))
+    .AddParameters(parameters))
     .Execute<BooksRow>();
 ```
 
@@ -518,7 +518,7 @@ ctx.BuildQuery<Books, Users>((q, b, u) => q
 .Execute<BookWithReader>();
 ```
 
-The file is written next to the calling source file as `BookWithReader.cs`. This is the quickest way to get a correct row type for an awkward query, and it is how the checked-in examples in `SqlNative.ConsoleTest` were produced. It only runs when `IsDevelopMode` is on.
+The file is written next to the calling source file as `BookWithReader.cs`. This is the quickest way to get a correct row type for an awkward query. It only runs when `IsDevelopMode` is on.
 
 ---
 
@@ -544,8 +544,8 @@ var rows = q.Execute<BooksRow>();
 | `AppendIf(bool, string)` | Append only when the condition holds. |
 | `AppendFor<T>(items, func)` | Append once per item. |
 | `AppendFor<T>(join, items, func)` | Append once per item with a separator — useful for `IN` lists. |
-| `SetParameters(object)` | Replace the parameters, from a dictionary or an anonymous object. |
-| `AddParameters(object)` | Add parameters to the ones already set. |
+| `AddParameters(object)` | Add parameters to the ones already set, from a dictionary or an anonymous object. |
+| `ClearParameters()` | Drop every parameter bound to the query. |
 | `Execute<T>()` | Run and map to `List<T>`. |
 | `ExecuteScalar()` | Run and return the first column of the first row. |
 | `ExecuteNonQuery()` | Run and return the affected row count. |
@@ -555,6 +555,8 @@ var rows = q.Execute<BooksRow>();
 | `Config(Action)` | Change the table structure before the SQL is built. |
 | `Model<T>(className)` | Write a row class for this result set. |
 | `Sql` | The generated SQL, without executing it. |
+
+> There is no `SetParameters`. `AddParameters` is the only way to bind values, and it adds to the parameters already on the query rather than replacing them.
 
 ### Async
 
@@ -606,19 +608,19 @@ public partial class BooksRow : TableRow
 
     public override int[] GetOrders(DbDataReader reader) => new[]
     {
-        reader.GetOrdinal("id"),
-        reader.GetOrdinal("title")
+        SafeGetOrdinal(reader, "id"),
+        SafeGetOrdinal(reader, "title")
     };
 
     public override void SetFields(DbDataReader r, int[] orders)
     {
-        if (!r.IsDBNull(orders[0])) Id = Convert.ToInt32(r.GetValue(orders[0]));
-        if (!r.IsDBNull(orders[1])) Title = r.GetString(orders[1]);
+        if (orders[0] != -1 && !r.IsDBNull(orders[0])) Id = Convert.ToInt32(r.GetValue(orders[0]));
+        if (orders[1] != -1 && !r.IsDBNull(orders[1])) Title = r.GetString(orders[1]);
     }
 }
 ```
 
-`TableRow` is an alias for `QueryResult` intended for rows that map to a table. Inside a `QueryResult` subclass, `OrdinalN(reader, "Name", 1)` resolves the second occurrence of a repeated column name in a join.
+`TableRow` derives from `QueryResult` and adds nothing on its own; it is the base for rows that map to a table. Inside a `QueryResult` subclass, `OrdinalN(reader, "Name", 1)` resolves the second occurrence of a repeated column name in a join, and `SafeGetOrdinal(reader, "Name")` returns `-1` for a column that is not in the result set.
 
 ### Configuration and lifecycle
 
@@ -679,12 +681,12 @@ The trade is deliberate. If you want an ORM that generates SQL for you and gets 
 
 | Database | Table base class | Function catalog |
 | --- | --- | --- |
-| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` |
+| SQL Server | `MsSqlTableStructure` | `SqlNative.MsSqlFunc` (not yet released) |
 | MySQL | `MySqlTableStructure` | `SqlNative.MySqlFunc` |
-| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` |
+| PostgreSQL | `PostgresTableStructure` | `SqlNative.PostgresFunc` (not yet released) |
 | Oracle | `OracleTableStructure` | — |
 
-The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join` and `SqlUtils.Select`; the per-engine catalogs add the rest of the dialect's built-in functions.
+The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join`, `SqlUtils.Select` and `SqlUtils.As`; the per-engine catalogs add the rest of the dialect's built-in functions.
 
 > The `Query` builder emits only what you `Append`. There is no `LIMIT` / `OFFSET` helper — write the clause your engine wants (SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`).
 
@@ -696,8 +698,10 @@ The core `SqlUtils` class currently exposes `SqlUtils.NULL`, `SqlUtils.Join` and
 | --- | --- |
 | [`SqlNative`](src/SqlNative/README.md) | The query builder, table/column model, result mapping and CRUD. This is the package above. |
 | [`SqlNative.ModelGenerator`](src/SqlNative.ModelGenerator/README.md) | The `sqlnative-gen` tool — generates complete data-access layers from a live schema. |
-| [`SqlNative.MsSqlFunc`](src/SqlNative.MsSqlFunc) / [`MySqlFunc`](src/SqlNative.MySqlFunc) / [`PostgresFunc`](src/SqlNative.PostgresFunc) | Optional catalogs of each dialect's SQL functions, as `QueryPart` factories. |
+| [`SqlNative.MySqlFunc`](src/SqlNative.MySqlFunc/README.md) | Optional catalog of the MySQL and MariaDB built-in functions. |
 | [`SqlNative.AspNetCore`](src/SqlNative.AspNetCore/README.md) | DI registration: `builder.Services.AddSqlNativeContext<TContext, TConnection>(...)`. |
+
+`SqlNative.MsSqlFunc` and `SqlNative.PostgresFunc` are also in this repository, but they are not part of `SqlNative.slnx` yet — so they are not built, packed or released. Treat them as work in progress.
 
 ---
 

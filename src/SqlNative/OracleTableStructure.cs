@@ -19,6 +19,11 @@ public abstract class OracleTableStructure : TableStructure
         Star = new OracleColumn("*", false, "", typeof(object), 0, this);
     }
 
+    /// <summary>Returns the SQL representation of this table.</summary>
+    /// <returns>
+    /// The quoted table name, optionally followed by its alias. Oracle is spelled without the
+    /// <c>as</c> keyword, so the alias follows the name directly.
+    /// </returns>
     public override string ToString()
     {
         if (DisableAlias)

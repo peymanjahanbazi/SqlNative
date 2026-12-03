@@ -8,6 +8,13 @@ public class SelectModel
     /// <summary>Gets or sets the expressions to select.</summary>
     public string? Select { get; set; }
 
+    /// <summary>
+    /// Gets or sets the list of expressions to select.
+    /// </summary>
+    /// <remarks>
+    /// When the list holds more than one entry, the entries are joined with a comma and become
+    /// <see cref="Select"/>. Blank entries are dropped.
+    /// </remarks>
     public List<string>? SelectList { get; set; }
 
     /// <summary>Gets or sets the source table or expression to select from.</summary>
@@ -16,6 +23,13 @@ public class SelectModel
     /// <summary>Gets or sets the WHERE predicate.</summary>
     public string? Where { get; set; }
 
+    /// <summary>
+    /// Gets or sets the list of predicates that make up the WHERE clause.
+    /// </summary>
+    /// <remarks>
+    /// When the list holds more than one entry, the entries are joined with a newline and become
+    /// <see cref="Where"/>. Blank entries are dropped.
+    /// </remarks>
     public List<string>? WhereList { get; set; }
 
     /// <summary>Gets or sets the parameter values used by the query.</summary>

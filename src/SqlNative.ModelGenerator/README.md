@@ -225,24 +225,22 @@ Every table produces three classes in a single file. Take a MySQL table `countri
 The `Countries` class is the SQL-side description of the table. It extends the dialect's `TableStructure` base and holds one `TableColumn` per column, so `FROM` and column references become C# symbols.
 
 ```csharp
-public partial class Countries : MySqlTableStructure, HasPrimaryKey
+public partial class Countries : MySqlTableStructure
 {
     public override string TableName { get; } = "countries";
-    protected override string QuotedTableName { get; } = "countries";
+    public override string QuotedTableName { get; } = "countries";
 
     public TableColumn Id { get; private set; }
     public TableColumn Name { get; private set; }
     public TableColumn Iso { get; private set; }
     public TableColumn CreateUserId { get; private set; }
 
-    public override TableColumn? PKey => Id;
-
     public Countries()
     {
-        Id = new MySqlColumn("Id", false, "bigint(20)", typeof(long), this);
-        Name = new MySqlColumn("Name", false, "varchar(100)", typeof(string), this);
-        Iso = new MySqlColumn("ISO", false, "varchar(2)", typeof(string), this);
-        CreateUserId = new MySqlColumn("CreateUserId", false, "bigint(20)", typeof(long), this);
+        Id = new MySqlColumn("Id", false, "bigint(20)", typeof(long), 0, this);
+        Name = new MySqlColumn("Name", false, "varchar(100)", typeof(string), 100, this);
+        Iso = new MySqlColumn("ISO", false, "varchar(2)", typeof(string), 2, this);
+        CreateUserId = new MySqlColumn("CreateUserId", false, "bigint(20)", typeof(long), 0, this);
     }
 }
 ```
@@ -255,10 +253,8 @@ public partial class Countries : MySqlTableStructure, HasPrimaryKey
 | `QuotedTableName` | The schema-qualified, quoted name used in `FROM`. |
 | `Schema` | Present on the SQL Server, PostgreSQL and Oracle base classes; omitted on MySQL, which has no schemas. |
 | `Star` | Inherited. A column representing `*`, for `SELECT {t.Star}`. |
-| `PKey` | The primary key column, or `null` if the table has none. |
-| `HasPrimaryKey` | Implemented only when the table actually has a primary key — it is what unlocks `DeleteById` / `DeleteByIds`. |
 
-**The constructor matters.** It calls the base constructor once per column, passing the *real* database column name (so `ISO` and `CreateUserId` keep their casing), the *raw* SQL type as read from the catalog (`bigint(20)`, `varchar(2)`), the mapped CLR type, and `this`. The C# property name is normalised to PascalCase (`CreateUserId` for `CreateUserId`, `SurfaceArea` for `SurfaceArea`) because the identifier helper strips characters it can't use.
+**The constructor matters.** It calls the base constructor once per column, passing the *real* database column name (so `ISO` and `CreateUserId` keep their casing), the *raw* SQL type as read from the catalog (`bigint(20)`, `varchar(2)`), the mapped CLR type, the column length, and `this`. The C# property name is normalised to PascalCase (`CreateUserId` for `CreateUserId`, `SurfaceArea` for `SurfaceArea`) because the identifier helper strips characters it can't use.
 
 The third constructor argument — the `needsBrackets` / `needsBackticks` / `needsDoubleQuotes` flag — is emitted per dialect, not per column style. SQL Server emits `false` here and `true` for identifiers that actually need it; MySQL emits `false`; PostgreSQL and Oracle emit `true`. See [Dialect differences](#dialect-differences).
 
@@ -266,17 +262,15 @@ The third constructor argument — the `needsBrackets` / `needsBackticks` / `nee
 
 ### 2. The row model
 
-`CountriesRow` extends `TableRow<long>` — one CLR-typed property per column, plus the ordinal-based reader that populates it.
+`CountriesRow` extends `TableRow` — one CLR-typed property per column, plus the ordinal-based reader that populates it.
 
 ```csharp
-public partial class CountriesRow : TableRow<long>
+public partial class CountriesRow : TableRow
 {
     public long Id { get; set; }
     public string Name { get; set; } = null!;
     public string Iso { get; set; } = null!;
     public long? Createuserid { get; set; }
-
-    public override long Key => Id;
 
     public override int[] GetOrders(DbDataReader reader) => new[]
     {
@@ -300,10 +294,9 @@ public partial class CountriesRow : TableRow<long>
 
 | Member | Purpose |
 | --- | --- |
-| `TableRow<TPk>` base | Binds the row to its primary key CLR type — here `long`, `decimal` for an Oracle `NUMBER`. |
-| `Key` | The primary key value. `TableRepository.Store` uses this to decide insert vs. update, and `DeleteById` uses it as the `WHERE` value. |
-| Properties | One per column, named after the table class's columns. **Nullable columns get a nullable CLR type** (`long? Createuserid`); non-null ones get the value type (`long Id`) with `= null!` on reference types. |
-| `GetOrders` | Called **once per result set**, not per row, and resolves each column name to its ordinal with `SafeGetOrdinal`, so the per-row cost is index lookups, not name comparisons. A name that is missing from the result set yields `-1` instead of throwing. |
+| `TableRow` base | The base class for a row that maps to a table. It derives from `QueryResult` and adds nothing on its own — there is no generic primary-key argument. |
+| Properties | One per column, named after the table class's columns. **Nullable columns get a nullable CLR type** (`long? Createuserid`); non-null ones get the value type (`long Id`) with `= null!` on reference types. A primary key column is never nullable, even when the catalog says it is. |
+| `GetOrders` | Called **once per result set**, not per row, and resolves each column name to its ordinal with `SafeGetOrdinal`, so the per-row cost is index lookups, not name comparisons. A name that is missing from the result set yields `-1` instead of throwing. A repeated column name uses `QueryResult.OrdinalN(reader, name, n)` to pick the n-th occurrence. |
 | `SetFields` | Called per row. Every `IsDBNull` check maps one-to-one onto the CLR type chosen above, which is why the generator emits `Convert.ToInt64` for a `bigint` and `Convert.ToDecimal` for an Oracle `NUMBER`. Value types are read through `Convert.ToX(reader.GetValue(...))` rather than the provider's typed getters, so a column whose runtime type differs from the mapped CLR type converts instead of throwing `InvalidCastException`. A column whose ordinal is `-1` is skipped, so a `SELECT` that omits a column still maps the rest of the row. |
 
 There is no `SetFields` guard for a null non-nullable property — a non-nullable column that is nevertheless `NULL` in the row leaves the property at its default rather than throwing.
@@ -330,14 +323,10 @@ both paths run the same code.
 
 | Method | What it does |
 | --- | --- |
-| `SelectAsync(Func<Countries, string> predicate, object parameters, CancellationToken ct)` | `SELECT {e.Star} FROM {e}`, plus a `WHERE` when the predicate returns a non-empty string. Calls `.ExecuteAsync<CountriesRow>(ct)`. |
-| `InsertAsync(row, InsertOptions, CancellationToken ct)` | Builds an `InsertModel`, runs it, and — when asked — re-reads the row and copies every field back onto the object you passed in. |
-| `InsertAsync(List<row>, InsertOptions, CancellationToken ct)` | One multi-row `INSERT`, with the values of the safe columns inlined as literals and the rest sent as `@p1, @p2, …` parameters. With `LoadRecord` it falls back to looping single inserts, because the reload is per-row. On MySQL, a table with an auto-increment key behaves the same way when `LoadRecord` is used; without `LoadRecord` the rows are always inserted with one multi-row `INSERT`. |
-| `UpdateAsync(row, bool reload, CancellationToken ct)` | `SET` every non-key column, `WHERE {e.Id} = @Key`. With `reload`, re-reads by key and copies the result back. |
-| `UpdateAsync(List<row>, bool reload, CancellationToken ct)` | Chunks the list and delegates to `UpdateBatchAsync`. With `reload`, re-reads all keys in one `IN (…)` query and matches results back by key. |
-| `DeleteAsync(row, CancellationToken ct)` | `ctx.DeleteByIdAsync<Countries, long>(row.Key, ct)`. |
-| `DeleteAsync(List<row>, CancellationToken ct)` | `ctx.DeleteByIdsAsync<Countries, long>(rows.Select(r => r.Key), ct)`. |
-| `UpdateBatchAsync(rows, offset, count, reload, ct)` | Private helper holding the dialect's set-based update SQL for one chunk. |
+| `InsertAsync(List<row>, OperationOptions, CancellationToken ct)` | One multi-row `INSERT`, with the values of the safe columns inlined as literals and the rest sent as `@p1, @p2, …` parameters. With `LoadRecord` it falls back to looping single inserts, because the reload is per-row. On MySQL, a table with an auto-increment key behaves the same way when `LoadRecord` is used; without `LoadRecord` the rows are always inserted with one multi-row `INSERT`. When asked, it re-reads the row and copies every field back onto the object you passed in. |
+| `UpdateAsync(List<row>, OperationOptions, CancellationToken ct)` | `SET` every non-key column, `WHERE {e.Id} = @Key`. With `reload`, re-reads by key and copies the result back. For a list, the rows are chunked and each chunk is sent as one set-based statement. |
+| `DeleteAsync(List<row>, CancellationToken ct)` | One `DELETE … WHERE {e.Id} IN (…)`, with the key values inlined when their type is safe and sent as parameters otherwise. A composite key becomes one `AND`-joined condition per row. |
+| `IsPrimaryKeySet(row)` | `protected override`. True when every key column holds a value that is neither `null` nor the CLR default. This is the predicate `InsertOrUpdate` uses for its insert/update split. |
 
 **Inherited from `TableRepository<Row, Table>`** — these are not generated, you get them from the core package:
 
@@ -345,15 +334,16 @@ both paths run the same code.
 | --- | --- |
 | `AllAsync(CancellationToken ct)` | `SelectAsync(t => "", null, ct)` — the whole table. Override it when the table needs a dedicated query for the "all rows" case. |
 | `All()` | `AllAsync()` — the whole table. Blocks on the asynchronous call. |
-| `Store(row)` | Insert if `Key` is null or default, otherwise update. Returns the affected count. |
-| `Store(List<row>)` | Splits the list on `Key` and does both, summing the results. |
+| `InsertOrUpdate(List<row>, OperationOptions)` | Splits the list on `IsPrimaryKeySet` and does both, summing the results. |
+| `Count()` / `CountAsync(ct)` | Counts the rows of the table. |
 
-**`InsertOptions` controls what `InsertAsync` does:**
+**`OperationOptions` controls what `InsertAsync` and `UpdateAsync` do:**
 
 | Value | Flag combination | Behaviour |
 | --- | --- | --- |
-| `SkipPrimaryKey` (default) | `2` | Omits the key from the `INSERT` column list and lets the database assign it. |
+| `None` | `0` | For an insert: includes the key and does not read the row back. For an update: updates and does not re-read. |
 | `LoadRecord` | `1` | Includes the key **and** re-reads the row afterwards. |
+| `SkipPrimaryKey` | `2` | Omits the key from the `INSERT` column list and lets the database assign it. This is the default for an insert. |
 | `LoadAndSkip` | `3` | Omits the key **and** re-reads the row afterwards. |
 
 **The reload is dialect-specific**, and this is the part to know when reading generated code:
@@ -371,13 +361,7 @@ Oracle's `UPDATE` reload is a second round trip for the same reason: the batch u
 
 On MySQL, the `SkipPrimaryKey` flag is honoured on both paths. When the key is **not** skipped (`OperationOptions.None` and `OperationOptions.LoadRecord`), the key column is part of the `INSERT` and the row is re-read by that supplied key; when it **is** skipped (`OperationOptions.SkipPrimaryKey` and `OperationOptions.LoadAndSkip`), the key is left out and the row is re-read by `LAST_INSERT_ID()`.
 
-**Batching.** `UpdateAsync(List<row>)` reads `ctx.Config.MaxParametersPerStatement` (default `60_000`) and divides by the number of parameters per row to get a chunk size, so a 50,000-row update never exceeds the provider's parameter limit:
-
-```csharp
-var parametersPerStatement = ctx.Config?.MaxParametersPerStatement ?? 60_000;
-if (parametersPerStatement <= 0) parametersPerStatement = 60_000;
-var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
-```
+**Batching is the caller's responsibility.** The generated `UpdateAsync(List<row>)` sends the whole list in a single set-based statement — one derived table holding every row's new values. It does not split the list, and there is no `MaxParametersPerStatement` setting to bound the statement size. If your provider has a parameter limit, chunk the list yourself before calling it.
 
 **Values are inlined when their type is safe, and a null is written as `NULL`.** The same two rules apply to `InsertAsync`, `UpdateAsync` and `DeleteAsync`:
 
@@ -387,25 +371,25 @@ var batchSize = Math.Max(1, parametersPerStatement / 11);   // 11 = columns + 1
 | A null is written as `NULL` | A nullable column | The value is checked first, and a null is written as the `NULL` literal instead of being sent as a parameter. |
 | Everything else is a parameter | A string, a byte array, any other type | The value is sent as a parameter, so the provider escapes it. |
 
-**A boolean is rendered per engine.** The databases do not agree on the literal, so the generator picks the one the target accepts:
+**A boolean is rendered per engine.** The databases do not agree on the literal, so the generator picks the one the target accepts. The generated code calls the `ToLiteral` helper inherited from the repository's base class, and the base class differs per engine:
 
-| Engine | Generated call | SQL |
-| --- | --- | --- |
-| `mssql` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
-| `mysql` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
-| `oracle` | `SqlLiteral.ToLiteralInt(item.IsActive)` | `1` / `0` |
-| `postgresql` | `SqlLiteral.ToLiteralBool(item.IsActive)` | `TRUE` / `FALSE` |
+| Engine | Repository base | Generated call | SQL |
+| --- | --- | --- | --- |
+| `mssql` | `TableRepositoryMsSql<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
+| `mysql` | `TableRepositoryMySql<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
+| `oracle` | `TableRepositoryOracle<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
+| `postgresql` | `TableRepositoryPostgres<Row, Table>` | `ToLiteral(item.IsActive)` | `TRUE` / `FALSE` |
 
 PostgreSQL has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way and cannot store `TRUE` or `FALSE` in a column.
 
-**A GUID is rendered with a cast on PostgreSQL.** PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it, so the generator writes the cast:
+**A GUID is rendered with a cast on PostgreSQL.** PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it, so the generator writes the cast — again by picking the base class whose `ToLiteral` helper carries the cast:
 
 | Engine | Generated call | SQL |
 | --- | --- | --- |
-| `mssql` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
-| `mysql` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
-| `oracle` | `SqlLiteral.ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
-| `postgresql` | `SqlLiteral.ToLiteralUuid(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid` |
+| `mssql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `mysql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `oracle` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `postgresql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid` |
 
 The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The cast is harmless in the places where the target column supplies the type, so it is written for every `uuid` column.
 
@@ -419,8 +403,8 @@ foreach (var item in rows)
 
     if (!skipPrimaryKey)
     {
-        placeholders.Add(SqlLiteral.ToLiteral(item.MemberId));
-        placeholders.Add(SqlLiteral.ToLiteral(item.BookId));
+        placeholders.Add(ToLiteral(item.MemberId));
+        placeholders.Add(ToLiteral(item.BookId));
     }
     if (item.Rating == null)
     {
@@ -428,7 +412,7 @@ foreach (var item in rows)
     }
     else
     {
-        placeholders.Add(SqlLiteral.ToLiteral(item.Rating));
+        placeholders.Add(ToLiteral(item.Rating));
     }
     if (item.Comment == null)
     {
@@ -440,7 +424,7 @@ foreach (var item in rows)
         parameters[p3] = item.Comment;
         placeholders.Add(p3);
     }
-    placeholders.Add(SqlLiteral.ToLiteral(item.CreatedAt));
+    placeholders.Add(ToLiteral(item.CreatedAt));
 
     tuples.Add("(" + string.Join(", ", placeholders) + ")");
 }
@@ -492,7 +476,7 @@ INNER JOIN (SELECT 7 AS MemberId, 42 AS BookId, NULL AS Rating, @p1 AS Comment, 
 
 ```csharp
 // The reload of an insert on a table with an auto-increment key.
-var loaded = await SelectAsync(t => $"{t.Id} = {(skipPrimaryKey ? "LAST_INSERT_ID()" : SqlLiteral.ToLiteral(item.Id))}", null, ct).ConfigureAwait(false);
+var loaded = await SelectAsync(t => $"{t.Id} = {(skipPrimaryKey ? "LAST_INSERT_ID()" : ToLiteral(item.Id))}", null, ct).ConfigureAwait(false);
 ```
 
 The parameters of the reload are held in their own dictionary, `reloadParameters`, and are only used for the key columns whose type is not safe.
@@ -522,7 +506,7 @@ public partial class FpprodContext : SqlNativeContext
 
 | Member | Purpose |
 | --- | --- |
-| `SqlNativeContext` base | Carries the `DbConnection`, the `Config`, and the `Select`/`Insert`/`Update`/`Delete` builders. |
+| `SqlNativeContext` base | Carries the `DbConnection`, the `Logger` and the `BuildQuery` overloads. |
 | `_X` field | Backing field, lazily initialised. |
 | `X` property | `??= new(this)` — one repository instance per context, created on first access. Handlers that never touch a table never allocate its repository. |
 | `this` | Passes the context into the repository, which is how every write reaches the database. |
@@ -547,23 +531,21 @@ var countries = ctx.Countries.All();                                   // every 
 var german = ctx.Countries.Select(c => $"{c.Iso} = @iso", new { iso = "DE" });
 
 ctx.Countries.Insert(new CountriesRow { Name = "Germany", Iso = "DE" });
-ctx.Countries.Store(row);                                              // insert or update
-ctx.Countries.Update(row, reload: true);                               // writes, then re-reads
+ctx.Countries.InsertOrUpdate(rows);                                   // insert or update
+ctx.Countries.Update(row, OperationOptions.LoadRecord);               // writes, then re-reads
 ctx.Countries.Delete(row);
 ```
 
 Everything the context exposes as a convenience is also available directly, which is where you go for anything the generated CRUD doesn't cover:
 
 ```csharp
-var rows = ctx.Select<Countries, Users>((c, u) => new SelectModel
-{
-    From = c,
-    Select = $"{c.Name}, {u.Login}",
-    Joins = [new LeftJoin { Table = u, On = $"{c.Changeuserid} = {u.Id}" }],
-    Where = $"{c.Iso} = @iso",
-    Parameters = new { iso = "DE" },
-    Limit = 100
-}).Execute<CountryWithUser>();
+var rows = ctx.BuildQuery<Countries, Users>((q, c, u) => q
+    .Append($"SELECT {c.Name}, {u.Login}")
+    .Append($"FROM {c}")
+    .Append($"LEFT JOIN {u} ON {c.Changeuserid} = {u.Id}")
+    .Append($"WHERE {c.Iso} = @iso")
+    .AddParameters(new { iso = "DE" }))
+    .Execute<CountryWithUser>();
 ```
 
 ---
@@ -576,61 +558,35 @@ var rows = ctx.Select<Countries, Users>((c, u) => new SelectModel
 | Provider | `Microsoft.Data.SqlClient` | `MySqlConnector` | `Npgsql` | `Oracle.ManagedDataAccess.Core` |
 | Table base | `MsSqlTableStructure` | `MySqlTableStructure` | `PostgresTableStructure` | `OracleTableStructure` |
 | Column class | `MsSqlColumn` | `MySqlColumn` | `PostgresColumn` | `OracleColumn` |
+| Repository base | `TableRepositoryMsSql` | `TableRepositoryMySql` | `TableRepositoryPostgres` | `TableRepositoryOracle` |
 | `Schema` property | Yes | No | Yes | Yes |
 | Schema in class name | Yes (`DboEmp`) | n/a | Yes (`PublicEmp`) | No (`Newtable`) |
 | Quoting | `[Name]` | `` `Name` `` | `"Name"` | `"Name"` |
+| Alias rendering | `name as alias` | `name as alias` | `name as alias` | `name alias` (no `as`) |
 | Parameter prefix | `@p1` | `@p1` | `@p1` | `:p1` |
+| Boolean literal | `1` / `0` | `1` / `0` | `TRUE` / `FALSE` | `1` / `0` |
+| GUID literal | `'…'` | `'…'` | `'…'::uuid` | `'…'` |
+| `NULL` literal | `NULL` | `NULL` | `NULL::type` | `NULL` |
 | Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | re-`SELECT` on `<key>.currval` |
+| Batch update form | `UPDATE … SET … FROM … JOIN` | `UPDATE … JOIN` | `UPDATE … SET … FROM (…) AS t2 WHERE …` | `MERGE INTO … USING (…) t2` |
 | `bigint` maps to | `long` | `long` | `long` | `decimal` (`NUMBER`) |
 | `clob` maps to | `string` | `string` | `string` | `string` |
 
 `MySqlTableStructure` has no `Schema` property because MySQL has no schemas — a table belongs to the connected database. Oracle's `NUMBER` maps to `decimal` rather than `long`, because Oracle's `NUMBER` is exact and unconstrained; a `long` mapping would silently truncate large values. An Oracle `CLOB` or `NCLOB` maps to a plain `string`, so the row property is a `string` and the reader is a `reader.GetString(...)` call.
 
+**PostgreSQL is the only engine that casts its `NULL` literal.** A bare `NULL` is typed as `unknown` by PostgreSQL, which makes the derived table of a multi-row update untyped when one of its branches contributes a null. The generator therefore writes `NULL::text`, `NULL::date` and so on, using the column's own type. The other three engines accept an untyped `NULL` and keep the plain literal.
+
+**The Oracle `MERGE` cannot return the rows it updated**, so the Oracle reload after an update is a second `SELECT` — the same shape the MySQL writer uses. The Oracle source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL`, because Oracle rejects a select without a `FROM` clause.
+
 ---
 
 ## Known issues
 
-**1. The generated context class does not compile.** — **Fixed.** All four context writers now emit
+There are none outstanding. The defects that used to be listed here have been fixed:
 
-```csharp
-public partial class ShopContext : SqlNativeContext
-```
-
-The base class is `SqlNativeContext`; there is no `DefaultContext` type anywhere in the solution.
-
-**2. Batch update emits MySQL syntax for three of four engines.** — **Fixed for SQL Server, PostgreSQL and Oracle.**
-
-The `Update(List<row>)` path used to generate
-
-```sql
-UPDATE <table> JOIN (<source>) t2 ON <table>.Id = t2.Id SET <table>.Col = t2.Col
-```
-
-`UPDATE … JOIN` is MySQL-only. SQL Server wants `UPDATE t SET … FROM t JOIN (…), PostgreSQL wants `UPDATE t SET … FROM (…) t2 WHERE …`, and Oracle wants `MERGE INTO t USING (…) t2 ON … WHEN MATCHED THEN UPDATE SET …`. Only the MySQL writer's `INNER JOIN` is valid MySQL, and the derived table it joins (a chain of `SELECT … UNION ALL SELECT …`) is compatible with MySQL 5.7 — no `ROW(…)` constructor is used anymore.
-
-The SQL Server writer now emits the T-SQL form, with the `OUTPUT` clause between `SET` and `FROM` as the dialect requires:
-
-```sql
-UPDATE <alias> SET <alias>.<col> = t2.<col> OUTPUT INSERTED.*
-FROM <table> AS <alias>
-INNER JOIN (<source>) AS t2 ON <alias>.<key> = t2.<key>
-```
-
-The PostgreSQL writer emits `UPDATE <table> SET … FROM (<source>) AS t2 WHERE …`.
-
-The Oracle writer emits the `MERGE` form:
-
-```sql
-MERGE INTO <table> <alias>
-USING (<source>) t2
-ON (<alias>.<key> = t2.<key>)
-WHEN MATCHED THEN
-UPDATE SET <alias>.<col> = t2.<col>
-```
-
-Oracle has no `UPDATE … JOIN` and no `UPDATE … FROM`, and a `MERGE` cannot return the rows it updated, so the Oracle reload is a second `SELECT` — the same shape the MySQL writer uses. The Oracle source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL`, because Oracle rejects a select without a `FROM` clause.
-
-**3. MySQL batch insert needs MySQL 8.0.19+.** — **Fixed.** The `VALUES ROW(…)` derived-table form is gone; the derived table is built with `UNION ALL`, so the generated insert also runs on MySQL 5.7.
+- **The generated context class compiled against a non-existent base.** All four context writers now emit `: SqlNativeContext`, and there is no `DefaultContext` type anywhere in the solution.
+- **The batch update emitted MySQL syntax for three of the four engines.** Each dialect now emits its own form — see [Dialect differences](#dialect-differences).
+- **The MySQL batch insert needed MySQL 8.0.19+.** The `VALUES ROW(…)` derived-table form is gone; the derived table is built with `UNION ALL`, so the generated insert also runs on MySQL 5.7.
 
 ---
 
@@ -640,7 +596,7 @@ Oracle has no `UPDATE … JOIN` and no `UPDATE … FROM`, and a `MERGE` cannot r
 | --- | --- |
 | `SqlNative` | The core ORM the generated code targets — query builder, table and column model, CRUD primitives, result mapping. Referenced automatically. |
 | `SqlNative.AspNetCore` | Registers the generated context in DI: `AddSqlNativeContext<TContext, TConnection>(...)`. |
-| `SqlNative.MsSqlFunc` / `MySqlFunc` / `PostgresFunc` | Optional catalogs of each dialect's SQL functions, as `QueryPart` factories. |
+| `SqlNative.MySqlFunc` | Optional catalog of the MySQL and MariaDB built-in functions. |
 
 ## License
 

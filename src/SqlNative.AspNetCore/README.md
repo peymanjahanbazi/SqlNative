@@ -148,7 +148,7 @@ app.MapGet("/books/{id}", (int id, BooksContext ctx) =>
         .Append($"SELECT {b.Id}, {b.Title}, {b.PublishYear}")
         .Append($"FROM {b}")
         .Append($"WHERE {b.Id} = @id")
-        .SetParameters(new { id }))
+        .AddParameters(new { id }))
     .Execute<BooksRow>()
     .FirstOrDefault());
 ```
@@ -182,7 +182,7 @@ app.MapGet("/books", (AppDbContext ef, BooksContext sql) =>
 });
 ```
 
-Doing this by hand in every endpoint is unpleasant, and a registration helper for it does not exist in this package yet — the sample project carries one you can copy. See `AddNoStringDbContext` in `SqlNative.ConsoleTest` / `WebApiTest`.
+Doing this by hand in every endpoint is unpleasant, and a registration helper for it does not exist in this package yet. If you need one, register the context yourself and assign the borrowed connection in a factory.
 
 ---
 
@@ -191,7 +191,7 @@ Doing this by hand in every endpoint is unpleasant, and a registration helper fo
 This package is deliberately small. Not implemented yet:
 
 - **Connection pooling.** `ConnectionCreatePolicy` (`ConnectionPerContext` / `ConnectionPool`) is declared but `internal`, and the corresponding properties are commented out in `SqlNativeOptions`. Every scoped context opens its own connection; pooling is left to the provider.
-- **A bare `AddSqlNative()`** for when you only want the core services — the method is not written.
+- **A bare `AddSqlNative()`** for when you only want the core services — the method is not written. `AddSqlNativeContext<TContext, TConnection>(...)` is the only registration.
 - **Health checks, interceptors and logging hooks.** Executed SQL commands are written to the host's `ILogger`; health checks and command interceptors are not wired up.
 
 ---
@@ -201,7 +201,7 @@ This package is deliberately small. Not implemented yet:
 | Package | Purpose |
 | --- | --- |
 | `SqlNative` | The core ORM — query builder, table and column model, CRUD, result mapping. Referenced automatically. |
-| `SqlNative.MsSqlFunc` / `MySqlFunc` / `PostgresFunc` | Optional catalogs of each dialect's SQL functions, as `QueryPart` factories. |
+| `SqlNative.MySqlFunc` | Optional catalog of the MySQL and MariaDB built-in functions. |
 | `SqlNative.ModelGenerator` | Full code generator, for producing complete data-access layers from a live schema. |
 
 ---

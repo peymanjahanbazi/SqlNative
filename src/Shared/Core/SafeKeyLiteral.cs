@@ -6,10 +6,10 @@ namespace SqlNative.Core;
 /// <c>NULL</c> literal.
 /// </summary>
 /// <remarks>
-/// The value types handled here are rendered by <see cref="SqlNative.SqlLiteral"/> using the
-/// invariant culture and a fixed format, so their textual form can never carry user supplied
-/// text. Every other type, a string in particular, can carry a SQL injection payload and is
-/// therefore always sent as a parameter.
+/// The value types handled here are rendered by the <c>ToLiteral</c> helpers of
+/// <c>TableRepository&lt;Row, Table&gt;</c> using the invariant culture and a fixed format, so
+/// their textual form can never carry user supplied text. Every other type, a string in
+/// particular, can carry a SQL injection payload and is therefore always sent as a parameter.
 /// </remarks>
 internal static class SafeKeyLiteral
 {

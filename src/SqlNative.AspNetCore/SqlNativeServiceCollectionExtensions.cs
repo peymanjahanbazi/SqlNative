@@ -10,14 +10,17 @@ namespace SqlNative.AspNetCore;
 public static class SqlNativeServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the core SqlNative services required by the host's dependency-injection
-    /// container. Call from <c>Program.cs</c>:
+    /// Registers a SqlNative context in the host's dependency-injection container, as a scoped
+    /// service that owns its connection. Call from <c>Program.cs</c>:
     /// <code>
-    /// builder.Services.AddSqlNative();
+    /// builder.Services.AddSqlNativeContext&lt;BooksContext, MySqlConnection&gt;(new()
+    /// {
+    ///     ConnectionString = configuration.GetConnectionString("Default")!
+    /// });
     /// </code>
     /// </summary>
     /// <param name="services">The host's service collection.</param>
-    /// <param name="options">Parameter to instanciate SqlNativeContext.</param>
+    /// <param name="options">The options that configure the registered context.</param>
     /// <returns>The same <see cref="IServiceCollection"/> for chaining.</returns>
     /// <typeparam name="T">The SqlNative context type registered in the dependency-injection container.</typeparam>
     /// <typeparam name="Connection">The ADO.NET connection type created for each scope.</typeparam>

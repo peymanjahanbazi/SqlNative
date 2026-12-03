@@ -30,6 +30,20 @@ namespace SqlNative
             return -1;
         }
 
+        /// <summary>
+        /// Finds the ordinal of a named column in a data reader, without throwing when the
+        /// column is missing from the result set.
+        /// </summary>
+        /// <param name="reader">The reader containing the result columns.</param>
+        /// <param name="columnName">The column name to find.</param>
+        /// <returns>
+        /// The zero-based ordinal of the column, or <c>-1</c> when the result set has no such
+        /// column.
+        /// </returns>
+        /// <remarks>
+        /// Guard the read with the returned value before calling <c>IsDBNull</c>, because
+        /// <c>IsDBNull(-1)</c> throws as well.
+        /// </remarks>
         protected static int SafeGetOrdinal(DbDataReader reader, string columnName)
         {
             try
