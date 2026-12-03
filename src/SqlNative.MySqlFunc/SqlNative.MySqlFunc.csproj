@@ -23,8 +23,8 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" PrivateAssets="All" />
   </ItemGroup>
 
-  <!--<ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\SqlNative\SqlNative.csproj" />
-  </ItemGroup>-->
+  </ItemGroup>
 
 </Project>

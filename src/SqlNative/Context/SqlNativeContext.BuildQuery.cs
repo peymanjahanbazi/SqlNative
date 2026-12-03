@@ -15,7 +15,7 @@ public abstract partial class SqlNativeContext
         return true;
     }
 
-    private string GetAlias(HashSet<string> used, string defaultName)
+    private static string GetAlias(HashSet<string> used, string defaultName)
     {
         var name = defaultName.ToLower();
         var length = name.Length;
@@ -85,6 +85,18 @@ public abstract partial class SqlNativeContext
         return lastResort;
     }
 
+    private Query CreateQuery()
+    {
+        return new Query
+        {
+            Connection = Connection,
+            GenerateModel = IsDevelopMode,
+            LogSqlCommand = IsDevelopMode || LogSqlCommands,
+            Logger = Logger,
+            Engine = Engine,
+        };
+    }
+
     /// <summary>
     /// Creates a query using the specified query-building function.
     /// </summary>
@@ -92,13 +104,7 @@ public abstract partial class SqlNativeContext
     /// <returns>The query created by <paramref name="func"/>.</returns>
     public Query BuildQuery(Func<Query, Query> func)
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         query = func(query);
 
         return query;
@@ -113,13 +119,7 @@ public abstract partial class SqlNativeContext
     public Query BuildQuery<A>(Func<Query, A, Query> func)
         where A : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -142,13 +142,7 @@ public abstract partial class SqlNativeContext
         where A : TableStructure, new()
         where B : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -178,13 +172,7 @@ public abstract partial class SqlNativeContext
         where B : TableStructure, new()
         where C : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -221,13 +209,7 @@ public abstract partial class SqlNativeContext
         where C : TableStructure, new()
         where D : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -271,13 +253,7 @@ public abstract partial class SqlNativeContext
         where D : TableStructure, new()
         where E : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -328,13 +304,7 @@ public abstract partial class SqlNativeContext
         where E : TableStructure, new()
         where F : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -392,13 +362,7 @@ public abstract partial class SqlNativeContext
         where F : TableStructure, new()
         where G : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -463,13 +427,7 @@ public abstract partial class SqlNativeContext
         where G : TableStructure, new()
         where H : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -541,13 +499,7 @@ public abstract partial class SqlNativeContext
         where H : TableStructure, new()
         where I : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -626,13 +578,7 @@ public abstract partial class SqlNativeContext
         where I : TableStructure, new()
         where J : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -718,13 +664,7 @@ public abstract partial class SqlNativeContext
         where J : TableStructure, new()
         where K : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -817,13 +757,7 @@ public abstract partial class SqlNativeContext
         where K : TableStructure, new()
         where L : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -923,13 +857,7 @@ public abstract partial class SqlNativeContext
         where L : TableStructure, new()
         where M : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -1036,13 +964,7 @@ public abstract partial class SqlNativeContext
         where M : TableStructure, new()
         where N : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {
@@ -1156,13 +1078,7 @@ public abstract partial class SqlNativeContext
         where N : TableStructure, new()
         where O : TableStructure, new()
     {
-        var query = new Query
-        {
-            Connection = Connection,
-            GenerateModel = IsDevelopMode,
-            LogSqlCommand = IsDevelopMode || LogSqlCommands,
-            Logger = Logger,
-        };
+        var query = CreateQuery();
         var used = new HashSet<string>();
         var a = new A
         {

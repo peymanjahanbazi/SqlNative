@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SqlNative.Core;
 using System.Data.Common;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -29,6 +30,8 @@ public class Query
             return sqlBuilder.ToString();
         }
     }
+
+    internal DatabaseEngine Engine { get; set; }
 
     /// <summary>
     /// The values bound to the command, keyed by parameter name.
@@ -135,10 +138,14 @@ public class Query
 
         var properties = parameters.GetType()
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance);
-
+        var prefix = "@";
+        if (Engine == DatabaseEngine.Oracle)
+        {
+            prefix = ":";
+        }
         foreach (var property in properties)
         {
-            Parameters[property.Name] = property.GetValue(parameters);
+            Parameters[prefix + property.Name] = property.GetValue(parameters);
         }
         return this;
     }
@@ -259,24 +266,12 @@ public class Query
         StringBuilder sql = new(this.Sql);
         foreach (var param in this.Parameters)
         {
-            var name = param.Key.StartsWith("@", StringComparison.Ordinal) ? param.Key : "@" + param.Key;
+            var name = param.Key;
             if (param.Value is DbParameter existingParam)
             {
                 command.Parameters.Add(existingParam);
                 continue;
             }
-            /*if (param.Value == null)
-            {
-                sql = sql.Replace(name, "NULL");
-                continue;
-            }
-            else if (param.Value is byte || param.Value is short || param.Value is int
-                || param.Value is long || param.Value is decimal
-                || param.Value is double || param.Value is float || param.Value is bool)
-            {
-                sql = sql.Replace(name, Convert.ToString(param.Value, CultureInfo.InvariantCulture));
-                continue;
-            }*/
             var dbParam = command.CreateParameter();
             dbParam.ParameterName = name;
             dbParam.Value = param.Value ?? DBNull.Value;

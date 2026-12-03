@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using SqlNative.Core;
 using System.Data.Common;
 
 namespace SqlNative;
@@ -8,6 +9,8 @@ namespace SqlNative;
 /// </summary>
 public abstract partial class SqlNativeContext : IDisposable, IAsyncDisposable
 {
+    internal abstract DatabaseEngine Engine { get; }
+
     /// <summary>
     /// Initializes a new context with its default configuration.
     /// </summary>
