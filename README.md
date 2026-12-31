@@ -21,7 +21,7 @@ WHERE b.PublishYear = @year
 ORDER BY b.Title
 ```
 
-One codebase for **SQL Server, MySQL, PostgreSQL and Oracle** — SqlNative has no provider dependency, you supply the `DbConnection` and the table classes decide the dialect.
+One codebase for **SQL Server, MySQL, PostgreSQL, Oracle and SQLite** — SqlNative has no provider dependency, you supply the `DbConnection` and the table classes decide the dialect.
 
 ---
 
@@ -60,6 +60,7 @@ You also need an ADO.NET provider — SqlNative references none of them:
 | `Microsoft.Data.SqlClient` | `Microsoft.Data.SqlClient` | `MsSqlTableStructure` |
 | `Npgsql` | `Npgsql` | `PostgresTableStructure` |
 | `Oracle.ManagedDataAccess` | `Oracle.ManagedDataAccess.Core` | `OracleTableStructure` |
+| `Microsoft.Data.Sqlite` | `Microsoft.Data.Sqlite` | `SqliteTableStructure` |
 
 The optional [packages](#packages) in this repo add a code generator, per-dialect SQL function catalogs and ASP.NET Core DI registration.
 
@@ -210,6 +211,7 @@ public partial class WorldContext : MySqlContext
 | MySQL | `MySqlContext` |
 | PostgreSQL | `PostgresContext` |
 | Oracle | `OracleContext` |
+| SQLite | `SqliteContext` |
 
 You can also write these classes by hand — they are plain C# with no attributes or magic, and the generator is only a shortcut.
 
@@ -692,10 +694,11 @@ The trade is deliberate. If you want an ORM that generates SQL for you and gets 
 | MySQL | `MySqlTableStructure` | `MySqlContext` | `SqlNative.MySqlFunc` |
 | PostgreSQL | `PostgresTableStructure` | `PostgresContext` | `SqlNative.PostgresFunc` (not yet released) |
 | Oracle | `OracleTableStructure` | `OracleContext` | — |
+| SQLite | `SqliteTableStructure` | `SqliteContext` | — |
 
 The core package has no expression helper class. The per-engine function catalogs carry the dialect's built-in functions plus the generic expression helpers — a comma-separated list, a `SELECT` prefix, an aliased expression and the `IN` / `NOT IN` predicates.
 
-> The `Query` builder emits only what you `Append`. There is no `LIMIT` / `OFFSET` helper — write the clause your engine wants (SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`).
+> The `Query` builder emits only what you `Append`. There is no `LIMIT` / `OFFSET` helper — write the clause your engine wants (SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`, SQLite spells it `LIMIT … OFFSET …`).
 
 ---
 

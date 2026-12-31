@@ -6,4 +6,5 @@ internal enum DatabaseEngine
     Postgres,
     MsSql,
     Oracle,
+    Sqlite,
 }

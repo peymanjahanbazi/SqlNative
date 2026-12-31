@@ -5,7 +5,7 @@ namespace SqlNative.Core;
 
 /// <summary>
 /// Turns a database identifier into a PascalCase C# identifier. Shared by every per-engine
-/// identifier helper so all four dialects agree on the result.
+/// identifier helper so all dialects agree on the result.
 /// </summary>
 internal static class IdentifierNameConverter
 {

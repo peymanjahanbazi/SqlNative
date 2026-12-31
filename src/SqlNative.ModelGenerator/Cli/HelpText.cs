@@ -9,11 +9,11 @@ internal static class HelpText
         Generates strongly typed table and view model classes and a context class from an existing database.
 
         USAGE:
-          SqlNative.ModelGenerator --cs <connectionString> --engine <mysql|mssql|postgresql|oracle> --folder <path> --package <namespace> [--context <contextName>]
+          SqlNative.ModelGenerator --cs <connectionString> --engine <mysql|mssql|postgresql|oracle|sqlite> --folder <path> --package <namespace> [--context <contextName>]
 
         OPTIONS:
           --cs          Database connection string.                       (aliases: --connectionstring, --conn)
-          --engine      Target database engine: mysql | mssql | postgresql | oracle. (aliases: --database, --db, --pg, --postgres, --ora, --oradb)
+          --engine      Target database engine: mysql | mssql | postgresql | oracle | sqlite. (aliases: --database, --db, --pg, --postgres, --ora, --oradb)
           --folder      Output folder where the .cs files are written.    (aliases: --out, --output)
           --package     Root namespace of the generated classes.          (aliases: --namespace, --ns)
           --context     Optional name of the generated context class.
@@ -50,22 +50,27 @@ internal static class HelpText
           7. Generate models for Oracle Database:
              SqlNative.ModelGenerator --cs "User Id=scott;Password=tiger;Data Source=oracle-host:1521/ORCLPDB1" --engine oracle --folder "./models" --package "Sample.App.Models"
 
-          8. Generate models only for the emp and dept tables:
+          8. Generate models for SQLite:
+             SqlNative.ModelGenerator --cs "Data Source=./shop.db" --engine sqlite --folder "./models" --package "Sample.App.Models"
+
+          9. Generate models only for the emp and dept tables:
              SqlNative.ModelGenerator --cs "..." --engine mssql --folder "./models" --package "Sample.App.Models" --include-tables "emp,dept"
 
-          9. Generate models for every table except emp and dept:
+         10. Generate models for every table except emp and dept:
              SqlNative.ModelGenerator --cs "..." --engine mssql --folder "./models" --package "Sample.App.Models" --exclude-tables emp --exclude-tables dept
 
-         10. Generate models for tables whose name starts with "e" (the '_' wildcard):
+         11. Generate models for tables whose name starts with "e" (the '_' wildcard):
              SqlNative.ModelGenerator --cs "..." --engine mysql --folder "./models" --package "Sample.App.Models" --include-tables "e_"
 
-         11. Read the parameters from a file, overriding the engine on the command line:
+         12. Read the parameters from a file, overriding the engine on the command line:
              SqlNative.ModelGenerator -i params.txt --engine mssql
 
         NOTES:
           - One <TableName>.cs file is generated per database table, plus a <ContextName>.cs file.
           - For mssql, database views are generated too as read-only models: SelectAsync works,
             while InsertAsync/UpdateAsync/DeleteAsync throw NotImplementedException.
-          - Currently implemented engines: mysql, postgresql, mssql, oracle.
+          - SQLite supports tables and views; identifiers are double-quoted and the INTEGER
+            PRIMARY KEY column is treated as auto-increment.
+          - Currently implemented engines: mysql, postgresql, mssql, oracle, sqlite.
         """;
 }

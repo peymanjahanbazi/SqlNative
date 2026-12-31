@@ -114,6 +114,7 @@ internal static class QueryModelGenerator
             DatabaseEngine.Postgres => PostgresIdentifier,
             DatabaseEngine.Oracle => OracleIdentifier,
             DatabaseEngine.MsSql => MsSqlIdentifier,
+            DatabaseEngine.Sqlite => SqliteIdentifier,
             _ => MySqlIdentifier,
         };
 
@@ -121,6 +122,7 @@ internal static class QueryModelGenerator
     private static readonly IIdentifierHelper PostgresIdentifier = new PostgresIdentifierAdapter();
     private static readonly IIdentifierHelper OracleIdentifier = new OracleIdentifierAdapter();
     private static readonly IIdentifierHelper MsSqlIdentifier = new MsSqlIdentifierAdapter();
+    private static readonly IIdentifierHelper SqliteIdentifier = new SqliteIdentifierAdapter();
 
     private interface IIdentifierHelper
     {
@@ -155,6 +157,13 @@ internal static class QueryModelGenerator
         public string GetObjectNameInCs(string n) => MsSqlIdentifierHelper.GetObjectNameInCs(n);
         public string EnsureUnique(string c, ISet<string> u) => MsSqlIdentifierHelper.EnsureUnique(c, u);
         public string EscapeCsStringLiteral(string v) => MsSqlIdentifierHelper.EscapeCsStringLiteral(v);
+    }
+
+    private sealed class SqliteIdentifierAdapter : IIdentifierHelper
+    {
+        public string GetObjectNameInCs(string n) => SqliteIdentifierHelper.GetObjectNameInCs(n);
+        public string EnsureUnique(string c, ISet<string> u) => SqliteIdentifierHelper.EnsureUnique(c, u);
+        public string EscapeCsStringLiteral(string v) => SqliteIdentifierHelper.EscapeCsStringLiteral(v);
     }
 
     private static string GetTypedReaderCall(string propertyType, int ordinal)

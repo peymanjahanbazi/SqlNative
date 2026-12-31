@@ -1,6 +1,6 @@
 # SqlNative
 
-A light-weight ORM for .NET that doesn't hide the database. You write the SQL — tables, columns and expressions are C# identifiers, so a renamed column is a compile error instead of a 500 at 3am — and SqlNative maps rows to types, generates your data-access classes, and runs on any ADO.NET `DbConnection`, so SQL Server, MySQL, PostgreSQL and Oracle all work through the same code.
+A light-weight ORM for .NET that doesn't hide the database. You write the SQL — tables, columns and expressions are C# identifiers, so a renamed column is a compile error instead of a 500 at 3am — and SqlNative maps rows to types, generates your data-access classes, and runs on any ADO.NET `DbConnection`, so SQL Server, MySQL, PostgreSQL, Oracle and SQLite all work through the same code.
 
 This is the core package. It contains the query builder, the table/column model, result mapping and CRUD. Everything else in the toolkit builds on it.
 
@@ -57,7 +57,7 @@ dotnet add package SqlNative
 
 Targets `net461`, `netstandard2.0`, `net6.0`, `net8.0`, `net9.0` and `net10.0`.
 
-You also need an ADO.NET provider (`Microsoft.Data.SqlClient`, `MySqlConnector`, `Npgsql`, `Oracle.ManagedDataAccess.Client`) — SqlNative does not reference any of them.
+You also need an ADO.NET provider (`Microsoft.Data.SqlClient`, `MySqlConnector`, `Npgsql`, `Oracle.ManagedDataAccess.Client`, `Microsoft.Data.Sqlite`) — SqlNative does not reference any of them.
 
 ---
 
@@ -108,8 +108,9 @@ public class Db1Context : MsSqlContext
 | MySQL | `MySqlContext` |
 | PostgreSQL | `PostgresContext` |
 | Oracle | `OracleContext` |
+| SQLite | `SqliteContext` |
 
-All four derive from `SqlNativeContext`, which you can also derive from directly when you want to stay engine-agnostic — but then the context has no dialect, so Oracle's `:name` parameter prefix and the runtime identifier rules are not applied.
+All five derive from `SqlNativeContext`, which you can also derive from directly when you want to stay engine-agnostic — but then the context has no dialect, so Oracle's `:name` parameter prefix and the runtime identifier rules are not applied.
 
 **3. Query it.**
 
@@ -141,10 +142,11 @@ var rows = ctx.BuildQuery<DboEmp>((q, e) => q
 | `MySqlTableStructure` | `MySqlColumn` | `sqlType` | `` `Name` `` |
 | `PostgresTableStructure` | `PostgresColumn` | `sqlType` | `"Name"` |
 | `OracleTableStructure` | `OracleColumn` | `sqlType` | `"Name"` |
+| `SqliteTableStructure` | `SqliteColumn` | `sqlType` | `"Name"` |
 
 Quoting is opt-in per column via the `needsBrackets` / `needsBackticks` / `needsDoubleQuotes` flag, so identifiers that don't need it stay unquoted. Every column also carries its SQL type and CLR type, which the model generator uses later.
 
-`MsSqlTableStructure`, `PostgresTableStructure` and `OracleTableStructure` also expose an abstract `Schema` property. `MySqlTableStructure` does not — MySQL has no schemas; a table belongs to the connected database.
+`MsSqlTableStructure`, `PostgresTableStructure` and `OracleTableStructure` also expose an abstract `Schema` property. `MySqlTableStructure` and `SqliteTableStructure` do not — MySQL has no schemas, and SQLite tables belong to the connected database file.
 
 ### Aliases
 
@@ -358,7 +360,7 @@ protected new static string ToLiteral(bool value);   // "TRUE" / "FALSE"
 protected new static string ToLiteral(bool? value);  // "TRUE" / "FALSE" / "NULL"
 ```
 
-The `1`/`0` form is the one for SQL Server, MySQL and Oracle. The `TRUE`/`FALSE` form is the one for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine by emitting against the right base class.
+The `1`/`0` form is the one for SQL Server, MySQL, Oracle and SQLite. The `TRUE`/`FALSE` form is the one for PostgreSQL, which has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way: it cannot store `TRUE` or `FALSE` in a column. The generator picks the right one per engine by emitting against the right base class.
 
 **A GUID has a PostgreSQL form too**, because PostgreSQL has a real `uuid` type and does not resolve an untyped string literal to it:
 
@@ -562,7 +564,7 @@ var ctx = new Db1Context(connection)
 | `OwnsConnection` | `false` | When `true`, the connection is closed and disposed with the context. |
 | `Logger` | `null` | The `Microsoft.Extensions.Logging` sink for executed SQL. |
 
-The **engine** is not a setting — it comes from the base class the context derives from. `MsSqlContext`, `MySqlContext`, `PostgresContext` and `OracleContext` each fix it, and the context passes it to every query it builds. That is what makes the Oracle context bind `:name` parameters while the others bind `@name`, and what makes the runtime row-class generator use the right identifier rules.
+The **engine** is not a setting — it comes from the base class the context derives from. `MsSqlContext`, `MySqlContext`, `PostgresContext`, `OracleContext` and `SqliteContext` each fix it, and the context passes it to every query it builds. That is what makes the Oracle context bind `:name` parameters while the others bind `@name`, and what makes the runtime row-class generator use the right identifier rules.
 
 `SqlNativeContext` implements `IDisposable` and `IAsyncDisposable`. It only closes the connection when `OwnsConnection` is `true`, so you can hand it a connection borrowed from an EF `DbContext` or a unit-of-work and leave the lifetime with whoever created it:
 
@@ -602,6 +604,7 @@ SqlNative has no provider dependency. You supply the `DbConnection`; the table a
 | MySQL | `MySqlTableStructure` | `MySqlContext` | `SqlNative.MySqlFunc` |
 | PostgreSQL | `PostgresTableStructure` | `PostgresContext` | `SqlNative.PostgresFunc` (not yet released) |
 | Oracle | `OracleTableStructure` | `OracleContext` | — |
+| SQLite | `SqliteTableStructure` | `SqliteContext` | — |
 
 The core package has no expression helper class. The per-engine function catalogs carry the dialect's built-in functions plus the generic expression helpers — a comma-separated list, a `SELECT` prefix, an aliased expression and the `IN` / `NOT IN` predicates.
 
@@ -625,7 +628,7 @@ Worth knowing before you build on this:
 
 - **Every execution method has an `Async` counterpart.** `Execute`, `ExecuteScalar` and `ExecuteNonQuery` have `ExecuteAsync`, `ExecuteScalarAsync` and `ExecuteNonQueryAsync` that take a `CancellationToken` and use the provider's real async I/O. The synchronous methods delegate to them, so both paths share one implementation. The `TableRepository` members have async counterparts too.
 - **There is no `Select`/`Insert`/`Update`/`Delete` builder on the context.** The query surface is `BuildQuery`, and the CRUD surface is `TableRepository`. The model-based builders (`SelectModel`, `UpdateModel`, the join types) are not part of this package.
-- **The `Query` builder does not add `LIMIT` / `OFFSET`.** Use `Append` to write the clause your engine wants — SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`.
+- **The `Query` builder does not add `LIMIT` / `OFFSET`.** Use `Append` to write the clause your engine wants — SQL Server spells it `OFFSET … ROWS FETCH NEXT … ROWS ONLY`, and SQLite spells it `LIMIT … OFFSET …`.
 - **There is no expression object.** You write SQL text and interpolate the column symbols into it — there is no `QueryPart` and no `SqlUtils` in the core package. The generic expression helpers live in the per-engine function catalogs.
 - **Parameters are always bound**, never inlined — so numeric values are escaped by the provider. The one exception is the `ToLiteral` helpers, which are available inside a repository and are used by the generator. See [How parameters are handled](#how-parameters-are-handled).
 - **There is no `SetParameters`.** `AddParameters` is the only way to bind values, and it adds to the ones already on the query.

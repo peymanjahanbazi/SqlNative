@@ -5,7 +5,7 @@
     <PackageId>SqlNative</PackageId>
     <Description>A light-weight ORM for .NET that doesn't hide the database. Map tables to C# types, get CRUD and
       result mapping, and write the SQL yourself with tables, columns and expressions as compile-checked C#
-      identifiers. Runs on any ADO.NET DbConnection: SQL Server, MySQL, PostgreSQL and Oracle.</Description>
+      identifiers. Runs on any ADO.NET DbConnection: SQL Server, MySQL, PostgreSQL, Oracle and SQLite.</Description>
     <PackageTags>sql;database;native;orm</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <IsPackable>true</IsPackable>

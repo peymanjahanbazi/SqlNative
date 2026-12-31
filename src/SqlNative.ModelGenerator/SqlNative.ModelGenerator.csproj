@@ -5,9 +5,9 @@
     <PackageId>SqlNative.ModelGenerator</PackageId>
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>sqlnative-gen</ToolCommandName>
-    <Description>Code generator for the SqlNative light-weight ORM. Reads a live SQL Server, MySQL, PostgreSQL or
-      Oracle schema and writes a complete typed data-access layer: a table structure class, a row model, a CRUD entity
-      and a context, per table. For SQL Server, database views are generated too, as read-only models. Installed as
+    <Description>Code generator for the SqlNative light-weight ORM. Reads a live SQL Server, MySQL, PostgreSQL, Oracle
+      or SQLite schema and writes a complete typed data-access layer: a table structure class, a row model, a CRUD entity
+      and a context, per table. For SQL Server and SQLite, database views are generated too. Installed as
       the 'sqlnative-gen' dotnet tool.</Description>
     <PackageTags>sql;database;native;orm;codegen;generator</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -28,6 +28,7 @@
     <PackageReference Include="MySqlConnector" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="Microsoft.Data.SqlClient" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Oracle.ManagedDataAccess.Core" />
   </ItemGroup>
 

@@ -1,8 +1,8 @@
 # SqlNative.ModelGenerator
 
-Code generator for [SqlNative](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative/README.md) — the light-weight ORM that keeps your SQL visible. Point it at a live database and it writes a complete, strongly-typed data-access layer: a table class, a row class, a CRUD repository, and a context, for every table in the schema. For SQL Server, database views are generated as well, as read-only models.
+Code generator for [SqlNative](https://github.com/peymanjahanbazi/SqlNative/blob/main/src/SqlNative/README.md) — the light-weight ORM that keeps your SQL visible. Point it at a live database and it writes a complete, strongly-typed data-access layer: a table class, a row class, a CRUD repository, and a context, for every table in the schema. For SQL Server and SQLite, database views are generated as well.
 
-Supports **SQL Server**, **MySQL**, **PostgreSQL** and **Oracle**. The generated code targets the core `SqlNative` package and compiles against any of its four dialect base classes.
+Supports **SQL Server**, **MySQL**, **PostgreSQL**, **Oracle** and **SQLite**. The generated code targets the core `SqlNative` package and compiles against any of its five dialect base classes.
 
 ---
 
@@ -39,7 +39,7 @@ Or run it without installing:
 dotnet run --project path/to/SqlNative.ModelGenerator -- --help
 ```
 
-The tool targets `net6.0`, `net8.0`, `net9.0`, and `net10.0`, and carries all four ADO.NET providers, so it can connect to any of the supported engines without extra packages on your side.
+The tool targets `net6.0`, `net8.0`, `net9.0`, and `net10.0`, and carries all five ADO.NET providers, so it can connect to any of the supported engines without extra packages on your side.
 
 ---
 
@@ -111,19 +111,32 @@ UPDATE SET <alias>.<col> = t2.<col>
 
 The source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL` — Oracle rejects a select without a `FROM` clause. A `MERGE` cannot return the rows it updated, so the reload after an update is a second `SELECT`.
 
+### SQLite
+
+```bash
+sqlnative-gen \
+  --cs "Data Source=./shop.db" \
+  --engine sqlite \
+  --folder "./Models" \
+  --package "Shop.Models" \
+  --context ShopContext
+```
+
+Writes `Shop.Models.Orders`, `Shop.Models.OrdersRow`, `Shop.Models.OrdersRepository` and `Shop.Models.ShopContext`. The table class extends `SqliteTableStructure`, identifiers are double-quoted, a single `INTEGER PRIMARY KEY` column is treated as auto-increment, the row reload uses `RETURNING *`, and the batch update uses `UPDATE … SET … FROM (…) AS t2 WHERE …`. The context extends `SqliteContext`. Views are generated too; writes to them fail at the database.
+
 ---
 
 ## CLI reference
 
 ```
-sqlnative-gen --cs <connectionString> --engine <mysql|mssql|postgresql|oracle>
+sqlnative-gen --cs <connectionString> --engine <mysql|mssql|postgresql|oracle|sqlite>
               --folder <path> --package <namespace> [--context <contextName>]
 ```
 
 | Option | Required | Aliases | Meaning |
 | --- | --- | --- | --- |
 | `--cs` | yes | `--connectionstring`, `--conn` | Connection string to the database. |
-| `--engine` | yes | `--database`, `--db`, `--pg`, `--postgres`, `--ora`, `--oradb` | `mysql`, `mssql`, `postgresql` or `oracle`. |
+| `--engine` | yes | `--database`, `--db`, `--pg`, `--postgres`, `--ora`, `--oradb` | `mysql`, `mssql`, `postgresql`, `oracle` or `sqlite`. |
 | `--folder` | yes | `--out`, `--output` | Output directory. Created if missing. |
 | `--package` | yes | `--namespace`, `--ns` | Root namespace for every generated class. |
 | `--context` | no | `--ctx` | Name of the context class. Defaults to `<DatabaseName>Context`. |
@@ -131,7 +144,7 @@ sqlnative-gen --cs <connectionString> --engine <mysql|mssql|postgresql|oracle>
 | `--exclude-tables` | no | `--exclude` | Skip tables matching these patterns. Same syntax as `--include-tables`, applied after it. |
 | `--help` | no | `--h`, `--?` | Print usage. |
 
-Both `--key value` and `--key=value` syntaxes work. Every option must start with `--`. Engine names are case-insensitive, and `pg`/`postgres`, `sqlserver`/`sql-server` and `ora`/`oradb` normalise to `postgresql`, `mssql` and `oracle`.
+Both `--key value` and `--key=value` syntaxes work. Every option must start with `--`. Engine names are case-insensitive, and `pg`/`postgres`, `sqlserver`/`sql-server`, `ora`/`oradb` and `sqlite`/`sqlite3` normalise to `postgresql`, `mssql`, `oracle` and `sqlite`.
 
 ### Parameters from a file (`-i`)
 
@@ -165,8 +178,9 @@ Exit codes: `0` success, `1` bad arguments or generation failure, `2` unsupporte
 | `mysql` | `SHOW TABLES` | The connected database only. |
 | `postgresql` | `information_schema.tables` | All `BASE TABLE`s, excluding `pg_catalog` and `information_schema`. |
 | `oracle` | `all_tables` | Tables owned by the connected user; skips nested and IOT-overflow tables. |
+| `sqlite` | `sqlite_master` + `pragma_table_info` | Every table and view in the connected database, excluding internal `sqlite_%` objects. |
 
-All four read column nullability, primary-key membership and auto-increment, and use that to decide the CLR types and whether the generated row property is nullable.
+All five read column nullability, primary-key membership and auto-increment, and use that to decide the CLR types and whether the generated row property is nullable.
 
 ---
 
@@ -207,6 +221,7 @@ The namespace itself is the `--package` value, and it is the same in every file 
 | PostgreSQL table class | `<Schema>_<Table>`, sanitised to PascalCase | `public.Emp` → `PublicEmp` |
 | MySQL table class | `<Table>`, sanitised to PascalCase | `countries` → `Countries` |
 | Oracle table class | `<Table>`, sanitised to PascalCase | `NEWTABLE` → `Newtable` |
+| SQLite table class | `<Table>`, sanitised to PascalCase | `countries` → `Countries` |
 | Column property | `<Column>`, sanitised to PascalCase | `CountryCode` → `CountryCode`, `first_name` → `FirstName` |
 | Row class | `<TableClass>Row` | `CountriesRow` |
 | Repository class | `<TableClass>Repository` | `CountriesRepository` |
@@ -251,12 +266,12 @@ public partial class Countries : MySqlTableStructure
 | --- | --- |
 | `TableName` | The bare table name. Used to derive auto-aliases (`countries` → `c`). |
 | `QuotedTableName` | The schema-qualified, quoted name used in `FROM`. |
-| `Schema` | Present on the SQL Server, PostgreSQL and Oracle base classes; omitted on MySQL, which has no schemas. |
+| `Schema` | Present on the SQL Server, PostgreSQL and Oracle base classes; omitted on MySQL and SQLite, which have no schemas. |
 | `Star` | Inherited. A column representing `*`, for `SELECT {t.Star}`. |
 
 **The constructor matters.** It calls the base constructor once per column, passing the *real* database column name (so `ISO` and `CreateUserId` keep their casing), the *raw* SQL type as read from the catalog (`bigint(20)`, `varchar(2)`), the mapped CLR type, the column length, and `this`. The C# property name is normalised to PascalCase (`CreateUserId` for `CreateUserId`, `SurfaceArea` for `SurfaceArea`) because the identifier helper strips characters it can't use.
 
-The third constructor argument — the `needsBrackets` / `needsBackticks` / `needsDoubleQuotes` flag — is emitted per dialect, not per column style. SQL Server emits `false` here and `true` for identifiers that actually need it; MySQL emits `false`; PostgreSQL and Oracle emit `true`. See [Dialect differences](#dialect-differences).
+The third constructor argument — the `needsBrackets` / `needsBackticks` / `needsDoubleQuotes` flag — is emitted per dialect, not per column style. SQL Server and SQLite emit `false` and `true` for identifiers that actually need it; MySQL emits `false`; PostgreSQL and Oracle emit `true`. See [Dialect differences](#dialect-differences).
 
 **Column names differ from property names.** `CreateUserId` → property `CreateUserId`, but `ISO` → property `Iso` and `first_name` → property `FirstName`. Use the property in C#, and the SQL still emits the original column name.
 
@@ -352,6 +367,7 @@ both paths run the same code.
 | --- | --- |
 | `mssql` | `OUTPUT INSERTED.*` on the `INSERT`/`UPDATE` itself. |
 | `postgresql` | `RETURNING *` on the `INSERT`/`UPDATE` itself. |
+| `sqlite` | `RETURNING *` on the `INSERT`/`UPDATE` itself. |
 | `oracle` | A second `SELECT … WHERE {t.Id} IN (…)` on the `UPDATE`; a re-`SELECT` on `<key>.currval` on the `INSERT`. |
 | `mysql` | A second `SELECT … WHERE {t.Id} = LAST_INSERT_ID()`. |
 
@@ -378,6 +394,7 @@ On MySQL, the `SkipPrimaryKey` flag is honoured on both paths. When the key is *
 | `mssql` | `TableRepositoryMsSql<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
 | `mysql` | `TableRepositoryMySql<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
 | `oracle` | `TableRepositoryOracle<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
+| `sqlite` | `TableRepositorySqlite<Row, Table>` | `ToLiteral(item.IsActive)` | `1` / `0` |
 | `postgresql` | `TableRepositoryPostgres<Row, Table>` | `ToLiteral(item.IsActive)` | `TRUE` / `FALSE` |
 
 PostgreSQL has a real boolean type and rejects an integer with `column "flag" is of type boolean but expression is of type integer`. Oracle goes the other way and cannot store `TRUE` or `FALSE` in a column.
@@ -389,6 +406,7 @@ PostgreSQL has a real boolean type and rejects an integer with `column "flag" is
 | `mssql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
 | `mysql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
 | `oracle` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
+| `sqlite` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'` |
 | `postgresql` | `ToLiteral(item.ExternalId)` | `'0f8fad5b-d9cb-469f-a165-70867728950e'::uuid` |
 
 The cast is needed wherever the type of the expression has to be inferred rather than taken from the target column — in the derived table of a multi-row update, for instance. Without it PostgreSQL rejects the statement with `column "externalId" is of type uuid but expression is of type text`. The cast is harmless in the places where the target column supplies the type, so it is written for every `uuid` column.
@@ -508,8 +526,9 @@ public partial class FpprodContext : MySqlContext
 | `mysql` | `MySqlContext` |
 | `postgresql` | `PostgresContext` |
 | `oracle` | `OracleContext` |
+| `sqlite` | `SqliteContext` |
 
-Each base class carries the engine it belongs to, and that engine drives the dialect behaviour of every query the context builds. The clearest example is the parameter prefix: a query built by an `OracleContext` binds its parameters as `:name`, while the other three bind them as `@name`. The engine also selects the identifier rules used when `Query.Model<T>()` writes a row class at runtime.
+Each base class carries the engine it belongs to, and that engine drives the dialect behaviour of every query the context builds. The clearest example is the parameter prefix: a query built by an `OracleContext` binds its parameters as `:name`, while the other engines bind them as `@name`. The engine also selects the identifier rules used when `Query.Model<T>()` writes a row class at runtime.
 
 **Members:**
 
@@ -563,30 +582,30 @@ var rows = ctx.BuildQuery<Countries, Users>((q, c, u) => q
 
 ## Dialect differences
 
-| | SQL Server | MySQL | PostgreSQL | Oracle |
-| --- | --- | --- | --- | --- |
-| `--engine` | `mssql` | `mysql` | `postgresql` | `oracle` |
-| Provider | `Microsoft.Data.SqlClient` | `MySqlConnector` | `Npgsql` | `Oracle.ManagedDataAccess.Core` |
-| Table base | `MsSqlTableStructure` | `MySqlTableStructure` | `PostgresTableStructure` | `OracleTableStructure` |
-| Column class | `MsSqlColumn` | `MySqlColumn` | `PostgresColumn` | `OracleColumn` |
-| Repository base | `TableRepositoryMsSql` | `TableRepositoryMySql` | `TableRepositoryPostgres` | `TableRepositoryOracle` |
-| Context base | `MsSqlContext` | `MySqlContext` | `PostgresContext` | `OracleContext` |
-| `Schema` property | Yes | No | Yes | Yes |
-| Schema in class name | Yes (`DboEmp`) | n/a | Yes (`PublicEmp`) | No (`Newtable`) |
-| Quoting | `[Name]` | `` `Name` `` | `"Name"` | `"Name"` |
-| Alias rendering | `name as alias` | `name as alias` | `name as alias` | `name alias` (no `as`) |
-| Parameter prefix | `@p1` | `@p1` | `@p1` | `:p1` |
-| Boolean literal | `1` / `0` | `1` / `0` | `TRUE` / `FALSE` | `1` / `0` |
-| GUID literal | `'…'` | `'…'` | `'…'::uuid` | `'…'` |
-| `NULL` literal | `NULL` | `NULL` | `NULL::type` | `NULL` |
-| Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | re-`SELECT` on `<key>.currval` |
-| Batch update form | `UPDATE … SET … FROM … JOIN` | `UPDATE … JOIN` | `UPDATE … SET … FROM (…) AS t2 WHERE …` | `MERGE INTO … USING (…) t2` |
-| `bigint` maps to | `long` | `long` | `long` | `decimal` (`NUMBER`) |
-| `clob` maps to | `string` | `string` | `string` | `string` |
+| | SQL Server | MySQL | PostgreSQL | Oracle | SQLite |
+| --- | --- | --- | --- | --- | --- |
+| `--engine` | `mssql` | `mysql` | `postgresql` | `oracle` | `sqlite` |
+| Provider | `Microsoft.Data.SqlClient` | `MySqlConnector` | `Npgsql` | `Oracle.ManagedDataAccess.Core` | `Microsoft.Data.Sqlite` |
+| Table base | `MsSqlTableStructure` | `MySqlTableStructure` | `PostgresTableStructure` | `OracleTableStructure` | `SqliteTableStructure` |
+| Column class | `MsSqlColumn` | `MySqlColumn` | `PostgresColumn` | `OracleColumn` | `SqliteColumn` |
+| Repository base | `TableRepositoryMsSql` | `TableRepositoryMySql` | `TableRepositoryPostgres` | `TableRepositoryOracle` | `TableRepositorySqlite` |
+| Context base | `MsSqlContext` | `MySqlContext` | `PostgresContext` | `OracleContext` | `SqliteContext` |
+| `Schema` property | Yes | No | Yes | Yes | No |
+| Schema in class name | Yes (`DboEmp`) | n/a | Yes (`PublicEmp`) | No (`Newtable`) | n/a |
+| Quoting | `[Name]` | `` `Name` `` | `"Name"` | `"Name"` | `"Name"` |
+| Alias rendering | `name as alias` | `name as alias` | `name as alias` | `name alias` (no `as`) | `name as alias` |
+| Parameter prefix | `@p1` | `@p1` | `@p1` | `:p1` | `@p1` |
+| Boolean literal | `1` / `0` | `1` / `0` | `TRUE` / `FALSE` | `1` / `0` | `1` / `0` |
+| GUID literal | `'…'` | `'…'` | `'…'::uuid` | `'…'` | `'…'` |
+| `NULL` literal | `NULL` | `NULL` | `NULL::type` | `NULL` | `NULL` |
+| Single-row reload | `OUTPUT INSERTED.*` | re-`SELECT` on `LAST_INSERT_ID()` | `RETURNING *` | re-`SELECT` on `<key>.currval` | `RETURNING *` |
+| Batch update form | `UPDATE … SET … FROM … JOIN` | `UPDATE … JOIN` | `UPDATE … SET … FROM (…) AS t2 WHERE …` | `MERGE INTO … USING (…) t2` | `UPDATE … SET … FROM (…) AS t2 WHERE …` |
+| `bigint` maps to | `long` | `long` | `long` | `decimal` (`NUMBER`) | `long` (`INTEGER`) |
+| `clob` maps to | `string` | `string` | `string` | `string` | `string` (`TEXT`) |
 
-`MySqlTableStructure` has no `Schema` property because MySQL has no schemas — a table belongs to the connected database. Oracle's `NUMBER` maps to `decimal` rather than `long`, because Oracle's `NUMBER` is exact and unconstrained; a `long` mapping would silently truncate large values. An Oracle `CLOB` or `NCLOB` maps to a plain `string`, so the row property is a `string` and the reader is a `reader.GetString(...)` call.
+`MySqlTableStructure` and `SqliteTableStructure` have no `Schema` property because neither database puts tables in a named schema the way SQL Server, PostgreSQL and Oracle do. Oracle's `NUMBER` maps to `decimal` rather than `long`, because Oracle's `NUMBER` is exact and unconstrained; a `long` mapping would silently truncate large values. An Oracle `CLOB` or `NCLOB` maps to a plain `string`, so the row property is a `string` and the reader is a `reader.GetString(...)` call. SQLite stores integers as 64-bit values, so integer-affinity columns map to `long`; a single `INTEGER PRIMARY KEY` column is detected from the schema as auto-increment. When a generated view has a column with no declared type (for example `COUNT` or `AVG`), the generator samples the view's values to choose a type.
 
-**PostgreSQL is the only engine that casts its `NULL` literal.** A bare `NULL` is typed as `unknown` by PostgreSQL, which makes the derived table of a multi-row update untyped when one of its branches contributes a null. The generator therefore writes `NULL::text`, `NULL::date` and so on, using the column's own type. The other three engines accept an untyped `NULL` and keep the plain literal.
+**PostgreSQL is the only engine that casts its `NULL` literal.** A bare `NULL` is typed as `unknown` by PostgreSQL, which makes the derived table of a multi-row update untyped when one of its branches contributes a null. The generator therefore writes `NULL::text`, `NULL::date` and so on, using the column's own type. The other engines accept an untyped `NULL` and keep the plain literal.
 
 **The Oracle `MERGE` cannot return the rows it updated**, so the Oracle reload after an update is a second `SELECT` — the same shape the MySQL writer uses. The Oracle source is a chain of `SELECT … FROM dual` statements joined with `UNION ALL`, because Oracle rejects a select without a `FROM` clause.
 
@@ -596,8 +615,8 @@ var rows = ctx.BuildQuery<Countries, Users>((q, c, u) => q
 
 There are none outstanding. The defects that used to be listed here have been fixed:
 
-- **The generated context class compiled against a non-existent base.** All four context writers now emit a real base class — the vendor specific one for the engine — and there is no `DefaultContext` type anywhere in the solution.
-- **The batch update emitted MySQL syntax for three of the four engines.** Each dialect now emits its own form — see [Dialect differences](#dialect-differences).
+- **The generated context class compiled against a non-existent base.** All five context writers now emit a real base class — the vendor specific one for the engine — and there is no `DefaultContext` type anywhere in the solution.
+- **The batch update emitted MySQL syntax for several of the engines.** Each dialect now emits its own form — see [Dialect differences](#dialect-differences).
 - **The MySQL batch insert needed MySQL 8.0.19+.** The `VALUES ROW(…)` derived-table form is gone; the derived table is built with `UNION ALL`, so the generated insert also runs on MySQL 5.7.
 
 ---

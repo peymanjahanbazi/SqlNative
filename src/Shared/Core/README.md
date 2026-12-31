@@ -42,8 +42,8 @@ Add a file here and both consumers pick it up on the next build — no project r
 
 | Type | Per engine | Purpose |
 | --- | --- | --- |
-| `MsSqlIdentifierHelper`, `MySqlIdentifierHelper`, `PostgresIdentifierHelper`, `OracleIdentifierHelper` | 4 static classes | Turn database names into C# identifiers, and decide when a SQL identifier needs quoting. |
-| `MsSqlClrTypeMapper`, `ClrTypeMapper`, `PostgresClrTypeMapper`, `OracleClrTypeMapper` | 4 static classes | Map a raw SQL type string to a CLR type, apply nullability, and emit the `DbDataReader` call that reads it. |
+| `MsSqlIdentifierHelper`, `MySqlIdentifierHelper`, `PostgresIdentifierHelper`, `OracleIdentifierHelper`, `SqliteIdentifierHelper` | 5 static classes | Turn database names into C# identifiers, and decide when a SQL identifier needs quoting. |
+| `MsSqlClrTypeMapper`, `ClrTypeMapper`, `PostgresClrTypeMapper`, `OracleClrTypeMapper`, `SqliteClrTypeMapper` | 5 static classes | Map a raw SQL type string to a CLR type, apply nullability, and emit the `DbDataReader` call that reads it. |
 | `SafeKeyLiteral` | 1 static class | Decides whether a column's value can be inlined as a SQL literal instead of being sent as a parameter, and whether it can hold a null. |
 | `ColumnValueWriter` | 1 static class | Writes the generated C# that adds one column value to a statement, as a literal or as a parameter placeholder. |
 | `UpdateSourceWriter` | 1 static class | Writes the generated C# that builds the derived table of a multi-row update. |
@@ -52,13 +52,13 @@ Add a file here and both consumers pick it up on the next build — no project r
 
 Every mapper and helper is a `static class` with no state, so all of it is safe to call from anywhere, concurrently, at any point.
 
-> `ColumnValueWriter` and `UpdateSourceWriter` are shared by the SQL Server, MySQL and Oracle writers only. PostgreSQL has its own counterparts — `PostgresColumnValueWriter` and `PostgresUpdateSourceWriter` — because it needs a cast on a `NULL` literal that the other engines do not. A change to one must not change the SQL the other engines produce.
+> `ColumnValueWriter` and `UpdateSourceWriter` are shared by the SQL Server, MySQL and Oracle writers only. PostgreSQL has its own counterparts — `PostgresColumnValueWriter` and `PostgresUpdateSourceWriter` — because it needs a cast on a `NULL` literal that the other engines do not. SQLite has its own `SqliteColumnValueWriter` and `SqliteUpdateSourceWriter` inside the generator as well, so a change to one must not change the SQL the other engines produce.
 
 ---
 
 ## Identifier helpers
 
-One per engine. The API is identical across all four except for the name of the "does this need quoting?" method:
+One per engine. The API is identical across all five except for the name of the "does this need quoting?" method:
 
 | Class | Quoting method | Quote character |
 | --- | --- | --- |
@@ -66,6 +66,7 @@ One per engine. The API is identical across all four except for the name of the 
 | `MySqlIdentifierHelper` | `NeedsBackticks` | `` ` `` |
 | `PostgresIdentifierHelper` | `NeedsDoubleQuotes` | `"` |
 | `OracleIdentifierHelper` | `NeedsDoubleQuotes` | `"` |
+| `SqliteIdentifierHelper` | `NeedsDoubleQuotes` | `"` |
 
 ### `GetObjectNameInCs(string originalname)`
 
@@ -99,7 +100,7 @@ MySqlIdentifierHelper.WrapObjectName("Key");       // "`Key`"      — reserved 
 PostgresIdentifierHelper.WrapObjectName("select");// "\"select\""
 ```
 
-`MsSqlIdentifierHelper` escapes an embedded `]` by doubling it (`a]b` → `[a]]b]`). The other three don't need to — backticks and double quotes aren't valid inside those identifiers.
+`MsSqlIdentifierHelper` escapes an embedded `]` by doubling it (`a]b` → `[a]]b]`), and `SqliteIdentifierHelper` does the same for an embedded `"`. The other three don't need to — backticks and double quotes aren't valid inside those identifiers.
 
 ### `NeedsBrackets` / `NeedsBackticks` / `NeedsDoubleQuotes`
 
@@ -108,7 +109,7 @@ The predicate `WrapObjectName` uses. An identifier needs quoting when any of the
 1. It is null or empty.
 2. Its first character is not a letter or `_` (SQL Server also allows `@`; MySQL allows `$` anywhere).
 3. It contains a character outside letters, digits, `_` (plus `$` and `#` on SQL Server, `$` on MySQL).
-4. It is a **reserved word** in that dialect — the helper carries the full list, ~240 for T-SQL, ~300 for MySQL, and the equivalent sets for PostgreSQL and Oracle.
+4. It is a **reserved word** in that dialect — the helper carries the full list, ~240 for T-SQL, ~300 for MySQL, ~150 for SQLite, and the equivalent sets for PostgreSQL and Oracle.
 
 That last rule is the interesting one: `NeedsBrackets("Order")` is `true`, so SQL Server columns named `Order` get bracketed automatically. You never have to remember the reserved-word list.
 
@@ -150,39 +151,42 @@ OracleClrTypeMapper.MapToClrType("NUMBER");      // "decimal"
 OracleClrTypeMapper.MapToClrType("NUMBER(5)");   // "int"
 ClrTypeMapper.MapToClrType("tinyint(1)");        // "bool"   — this is MySQL's mapper
 ClrTypeMapper.MapToClrType("varchar(100)");      // "string"
+SqliteClrTypeMapper.MapToClrType("INTEGER");     // "long"
+SqliteClrTypeMapper.MapToClrType("REAL");        // "double"
 ```
 
 **Anything unrecognised falls back to `string`.** That's a deliberate choice — a wrong `string` still reads the row correctly and fails loudly at the call site, whereas a wrong numeric type silently truncates.
 
 The mapping highlights that differ per engine:
 
-| CLR | SQL Server | MySQL | PostgreSQL | Oracle |
-| --- | --- | --- | --- | --- |
-| `long` | `bigint` | `bigint` | `bigint`, `int8`, `bigserial` | `NUMBER(p≤18)` |
-| `int` | `int`, `integer` | `int`, `mediumint`, `integer` | `int`, `int4`, `integer`, `serial` | `NUMBER(p≤9)` |
-| `short` | `smallint` | `smallint` | `smallint`, `int2`, `smallserial` | `NUMBER(p≤4)` |
-| `byte` | `tinyint` | `tinyint` unsigned | — | — |
-| `bool` | `bit` | `tinyint(1)`, `bit(1)` | `boolean`, `bool` | `NUMBER(1)` |
-| `decimal` | `decimal`, `numeric`, `money`, `smallmoney` | `decimal`, `numeric`, `dec` | `numeric`, `decimal`, `money` | `NUMBER` (no precision), `BINARY_FLOAT`, `BINARY_DOUBLE` |
-| `double` | `float` | `double`, `precision` | `float8`, `double precision` | — |
-| `float` | `real` | `float`, `real` | `real`, `float4` | — |
-| `DateTime` | `date`, `datetime`, `datetime2`, `smalldatetime`, `datetimeoffset` | `date`, `datetime`, `timestamp` | `date`, `timestamp`, `timestamptz` | `date`, `timestamp` |
-| `TimeSpan` | `time` | `time` | `time`, `timetz` | `interval` |
-| `Guid` | `uniqueidentifier` | — | `uuid` | — |
-| `byte[]` | `binary`, `varbinary`, `timestamp`, `rowversion` | `binary`, `varbinary`, `*blob` | `bytea` | `raw`, `long_raw`, `blob`, `bfile` |
-| `string` | `nvarchar`, `varchar`, `nchar`, `char`, `ntext`, `text`, `xml` | `varchar`, `char`, `*text`, `enum`, `set`, `json`, `geometry` family | `text`, `varchar`, `json`, `jsonb`, `citext`, `xml`, `name`, `pg_lsn`, `jsonpath` | `varchar2`, `nvarchar2`, `char`, `clob`, `nclob`, `long`, `xmltype` |
-| `System.Net.IPAddress` | — | — | `inet`, `cidr` | — |
-| `NpgsqlTypes.NpgsqlPoint` | — | — | `point` | — |
-| `System.Collections.BitArray` | — | — | `bit` wider than one bit | — |
-| `T[]` | — | — | any type with a `[]` suffix | — |
+| CLR | SQL Server | MySQL | PostgreSQL | Oracle | SQLite |
+| --- | --- | --- | --- | --- | --- |
+| `long` | `bigint` | `bigint` | `bigint`, `int8`, `bigserial` | `NUMBER(p≤18)` | `INTEGER`, `INT`, `BIGINT`, `SMALLINT`, `TINYINT` |
+| `int` | `int`, `integer` | `int`, `mediumint`, `integer` | `int`, `int4`, `integer`, `serial` | `NUMBER(p≤9)` | — |
+| `short` | `smallint` | `smallint` | `smallint`, `int2`, `smallserial` | `NUMBER(p≤4)` | — |
+| `byte` | `tinyint` | `tinyint` unsigned | — | — | — |
+| `bool` | `bit` | `tinyint(1)`, `bit(1)` | `boolean`, `bool` | `NUMBER(1)` | `BOOLEAN`, `BOOL`, `BIT` |
+| `decimal` | `decimal`, `numeric`, `money`, `smallmoney` | `decimal`, `numeric`, `dec` | `numeric`, `decimal`, `money` | `NUMBER` (no precision), `BINARY_FLOAT`, `BINARY_DOUBLE` | `DECIMAL`, `NUMERIC`, `MONEY`, `CURRENCY` |
+| `double` | `float` | `double`, `precision` | `float8`, `double precision` | — | `REAL`, `FLOAT`, `DOUBLE` |
+| `float` | `real` | `float`, `real` | `real`, `float4` | — | — |
+| `DateTime` | `date`, `datetime`, `datetime2`, `smalldatetime`, `datetimeoffset` | `date`, `datetime`, `timestamp` | `date`, `timestamp`, `timestamptz` | `date`, `timestamp` | `DATE`, `DATETIME`, `TIMESTAMP` |
+| `TimeSpan` | `time` | `time` | `time`, `timetz` | `interval` | `TIME`, `INTERVAL` |
+| `Guid` | `uniqueidentifier` | — | `uuid` | — | `UUID`, `GUID`, `UNIQUEIDENTIFIER` |
+| `byte[]` | `binary`, `varbinary`, `timestamp`, `rowversion` | `binary`, `varbinary`, `*blob` | `bytea` | `raw`, `long_raw`, `blob`, `bfile` | `BLOB`, `BINARY`, `VARBINARY`, `BYTEA`, `IMAGE` |
+| `string` | `nvarchar`, `varchar`, `nchar`, `char`, `ntext`, `text`, `xml` | `varchar`, `char`, `*text`, `enum`, `set`, `json`, `geometry` family | `text`, `varchar`, `json`, `jsonb`, `citext`, `xml`, `name`, `pg_lsn`, `jsonpath` | `varchar2`, `nvarchar2`, `char`, `clob`, `nclob`, `long`, `xmltype` | `TEXT`, `VARCHAR`, `CHAR`, `CLOB`, `JSON`, `JSONB`, `XML`, undeclared |
+| `System.Net.IPAddress` | — | — | `inet`, `cidr` | — | — |
+| `NpgsqlTypes.NpgsqlPoint` | — | — | `point` | — | — |
+| `System.Collections.BitArray` | — | — | `bit` wider than one bit | — | — |
+| `T[]` | — | — | any type with a `[]` suffix | — | — |
 
-Five of these deserve a note:
+Six of these deserve a note:
 
 - **MySQL unsigned integers map to unsigned CLR types.** `bigint unsigned` → `ulong`, `int unsigned` → `uint`. On every other engine the signed type is used.
 - **Oracle's `NUMBER` is resolved by precision**, not by name — `NUMBER(1)` → `bool`, `NUMBER(5)` → `int`, `NUMBER(20)` → `decimal`. A `NUMBER` with a scale is always a `decimal`, because it is an exact decimal value. `NUMBER` with no precision falls back to `decimal`, because Oracle's `NUMBER` is exact and unconstrained and a `long` would silently truncate. This is why the generated Oracle `Id` is a `decimal` and not a `long`.
 - **PostgreSQL is the only engine that produces arrays.** A `[]` suffix on the raw type produces `string[]`, `int[]` and so on, and is the reason its mapper has the extra reader cases. The array type is reported by PostgreSQL with its internal name, which starts with an underscore (`_int4` for `int4[]`), and the mapper strips that prefix.
 - **PostgreSQL's network and geometric types map to their Npgsql CLR types.** `inet` and `cidr` become `System.Net.IPAddress`, and `point` becomes `NpgsqlTypes.NpgsqlPoint` — not strings. The reader casts the value back, so a column of that type round-trips as its real type.
 - **PostgreSQL's `bit` is a bit string.** `bit(1)` becomes `bool`, and a wider `bit` becomes `System.Collections.BitArray`.
+- **SQLite maps its storage classes by declared type.** `INTEGER`-like names map to `long`, `REAL`-like names to `double`, `TEXT`-like names to `string`, and `BLOB`-like names to `byte[]`; `BOOLEAN`, `DATETIME`, `UUID`, `NUMERIC` and the other common names still map to their natural CLR types. A column with no declared type falls back to `string` unless the generator sampled a view column.
 
 ### `ApplyNullability(string clrType, bool isNullable)`
 
@@ -194,7 +198,7 @@ MsSqlClrTypeMapper.ApplyNullability("long", false);   // "long"
 MsSqlClrTypeMapper.ApplyNullability("string", true);  // "string?"
 ```
 
-`IsReferenceType` covers `string`, `byte[]` and `object` in the SQL Server, MySQL and Oracle mappers. The PostgreSQL mapper additionally recognises `System.Net.IPAddress`, `NpgsqlTypes.NpgsqlPoint` and `System.Collections.BitArray`, and all four recognise array types, so `string[]` becomes `string[]?`.
+`IsReferenceType` covers `string`, `byte[]` and `object` in the SQL Server, MySQL, Oracle and SQLite mappers. The PostgreSQL mapper additionally recognises `System.Net.IPAddress`, `NpgsqlTypes.NpgsqlPoint`, `System.Collections.BitArray` and array types, so `string[]` becomes `string[]?`.
 
 ### `GetReaderExpression(string clrType, string ordinal)`
 
@@ -223,10 +227,11 @@ internal enum DatabaseEngine
     Postgres,
     MsSql,
     Oracle,
+    Sqlite,
 }
 ```
 
-There is no registry or lookup behind it — it's a plain discriminator. The core package uses it to pick an identifier helper at runtime; the generator uses its own `EngineFactory` and normalises string names (`pg`, `postgres`, `sqlserver`, `sql-server`, `ora`, `oradb`) before reaching any of this.
+There is no registry or lookup behind it — it's a plain discriminator. The core package uses it to pick an identifier helper at runtime; the generator uses its own `EngineFactory` and normalises string names (`pg`, `postgres`, `sqlserver`, `sql-server`, `ora`, `oradb`, `sqlite`, `sqlite3`) before reaching any of this.
 
 ---
 
@@ -236,9 +241,9 @@ Two consumers inside the toolkit, each compiling its own copy:
 
 **`Query.Model<T>()`** in the core package. When you run a query and ask it to write a `QueryResult` class from the result set, it picks an identifier helper from the `DatabaseEngine` to decide property names, and uses it to escape column names into `[SqlNativeColumn]` attributes and `GetOrdinal` calls. It also handles repeated column names in a join by emitting `QueryResult.OrdinalN(reader, "Name", 1)` for the second and subsequent occurrences.
 
-The engine comes from the context the query was built by: `MsSqlContext`, `MySqlContext`, `PostgresContext` and `OracleContext` each fix it, and the context passes it to the query. A context that derives from `SqlNativeContext` directly has no engine, so the runtime generator falls back to MySQL's rules.
+The engine comes from the context the query was built by: `MsSqlContext`, `MySqlContext`, `PostgresContext`, `OracleContext` and `SqliteContext` each fix it, and the context passes it to the query. A context that derives from `SqlNativeContext` directly has no engine, so the runtime generator falls back to MySQL's rules.
 
-**`SqlNative.ModelGenerator`** calls all four mappers to type every column of a live schema, and all four helpers to name every generated class. Keeping the rules in one shared place is what stops the generated output from drifting away from the runtime naming.
+**`SqlNative.ModelGenerator`** calls all five mappers to type every column of a live schema, and all five helpers to name every generated class. Keeping the rules in one shared place is what stops the generated output from drifting away from the runtime naming.
 
 ---
 
@@ -246,7 +251,7 @@ The engine comes from the context the query was built by: `MsSqlContext`, `MySql
 
 **The MySQL type mapper is called `ClrTypeMapper`, not `MySqlClrTypeMapper`.** It lives in `ClrTypeMapper.cs` and is used by the MySQL writer in the generator. Every other engine's mapper is prefixed with its name. If you write `MySqlClrTypeMapper.MapToClrType(...)` it won't compile; the class you want is `SqlNative.Core.ClrTypeMapper`.
 
-**The SQL Server, MySQL and Oracle writers share their statement writers.** `ColumnValueWriter` and `UpdateSourceWriter` build the generated C# for those three engines, so a change to one changes the output of all three. PostgreSQL is deliberately outside that sharing: `PostgresColumnValueWriter` and `PostgresUpdateSourceWriter` are its own, because PostgreSQL needs a cast on a `NULL` literal and the other engines do not.
+**The SQL Server, MySQL and Oracle writers share their statement writers.** `ColumnValueWriter` and `UpdateSourceWriter` build the generated C# for those three engines, so a change to one changes the output of all three. PostgreSQL and SQLite are deliberately outside that sharing: `PostgresColumnValueWriter`/`PostgresUpdateSourceWriter` and `SqliteColumnValueWriter`/`SqliteUpdateSourceWriter` are their own, because PostgreSQL needs a cast on a `NULL` literal and the engines keep their generated SQL independent.
 
 **`SafeKeyLiteral` decides what can be inlined, not how it is rendered.** It answers two questions — "can this column's value be written into the statement as a literal?" (`IsSafe`) and "can this column hold null?" (`IsNullable`). The rendering itself is done by the `ToLiteral` helpers that `TableRepository<Row, Table>` exposes, so the PostgreSQL writer gets `TRUE`/`FALSE` and `::uuid` for free by targeting `TableRepositoryPostgres`.
 
@@ -254,7 +259,7 @@ The engine comes from the context the query was built by: `MsSqlContext`, `MySql
 
 **An Oracle `CLOB` is a plain `string`.** The mapper used to return a marker type, `OracleClob`, for a `clob` or `nclob` column, so the row carried a type that does not exist in .NET and the reader had to reach into the lob to get at the text. A lob is read as a string now, exactly like a `varchar2`, so the row property is a `string` and the reader is a `reader.GetString(...)` call.
 
-**`Query.Model<T>()` cannot be told which engine you're on.** The underlying generator takes a `DatabaseEngine` and defaults it to `MySql`, but `Query.Model<T>()` on the public `Query` class exposes no way to pass one, so the runtime generator always uses MySQL's rules. The practical difference is small — the `GetObjectNameInCs` implementations are nearly identical, and MySQL's `NeedsBackticks` is a subset of SQL Server's `NeedsBrackets` — but a leading-underscore identifier would be prefixed differently.
+**`Query.Model<T>()` uses the context's engine.** The underlying generator takes a `DatabaseEngine` and defaults it to `MySql`, but `Query.Model<T>()` passes the engine carried by the context that built the query, so each vendor context gets its own identifier rules. A context that derives from `SqlNativeContext` directly falls back to MySQL's rules.
 
 **`MsSqlClrTypeMapper.TextTypes` lists `uniqueidentifier` even though it's handled as `Guid`.** The switch runs before the set lookup, so `Guid` wins. The set entry is dead but harmless.
 
